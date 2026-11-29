@@ -230,7 +230,7 @@ class StudentPanelTest extends WorkflowTestCase
         $this->assertSame(PaymentStatus::Pending, $student->payments()->sole()->status);
 
         $notification = new RevisionRequested($student);
-        $this->assertSame(MyApplication::getUrl(panel: 'app'), $notification->toDatabase($user)['actions'][0]['url']);
+        $this->assertSame(MyApplication::getUrl(isAbsolute: false, panel: 'app'), $notification->toDatabase($user)['actions'][0]['url']);
     }
 
     public function test_students_reach_only_their_own_files_and_other_roles_stay_out(): void

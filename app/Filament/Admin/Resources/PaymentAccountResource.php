@@ -129,11 +129,9 @@ class PaymentAccountResource extends Resource
             ->actions([
                 static::editAction(),
                 // Rekening yang sudah dipakai membayar ditolak database (FK restrict).
-                static::deleteAction()
-                    ->disabled(fn (PaymentAccount $record): bool => ($record->payments_count ?? 0) > 0)
-                    ->tooltip(fn (PaymentAccount $record): string => ($record->payments_count ?? 0) > 0
-                        ? __('admin.payment_account.delete_blocked')
-                        : __('admin.master.delete')),
+                ...static::guardedDeleteActions(fn (PaymentAccount $record): ?string => ($record->payments_count ?? 0) > 0
+                    ? __('admin.payment_account.delete_blocked')
+                    : null),
             ])
             ->bulkActions([]);
     }

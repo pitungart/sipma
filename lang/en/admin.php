@@ -694,11 +694,26 @@ return [
         'all_fee_types' => 'All fee types',
     ],
 
+    'usage' => [
+        'blocked' => 'Can’t be deleted: still used by :usage.',
+        'deactivate' => 'Switch it off instead so it is no longer used.',
+        'and' => 'and',
+        'items' => [
+            'programs' => ':count program|:count programs',
+            'lecturers' => ':count lecturer|:count lecturers',
+            'decrees' => ':count teaching decree|:count teaching decrees',
+            'admins' => ':count faculty admin|:count faculty admins',
+            'students' => ':count applicant/student|:count applicants/students',
+            'mous' => ':count agent MOU|:count agent MOUs',
+            'courses' => ':count course|:count courses',
+            'payment_accounts' => ':count program-specific account|:count program-specific accounts',
+        ],
+    ],
+
     'faculty' => [
         'label' => 'Faculty',
         'plural' => 'Faculties',
         'hint' => 'Faculties that host non-degree programs at Udayana University.',
-        'delete_blocked' => 'This faculty still has programs. Move or delete them first.',
         'summary' => [
             'total' => 'faculties',
             'with_programs' => 'with programs',

@@ -7,11 +7,11 @@ return [
     'description' => 'Susun format nomor yang dibuat sistem. Perubahan hanya berlaku untuk nomor berikutnya; nomor yang sudah terbit tidak berubah.',
     'types_label' => 'Jenis nomor',
     'types' => [
-        'application' => ['label' => 'Nomor pendaftaran', 'short' => 'pendaftaran', 'when' => 'Diberikan saat pendaftaran pertama kali diajukan.'],
-        'loa' => ['label' => 'Nomor LOA', 'short' => 'LOA', 'when' => 'Diberikan saat LOA diunggah, kecuali staf mengetik nomor sendiri.'],
-        'mou' => ['label' => 'Nomor MOU', 'short' => 'MOU', 'when' => 'Diberikan saat MOU agen disetujui.'],
-        'receipt' => ['label' => 'Nomor kwitansi', 'short' => 'kwitansi', 'when' => 'Diberikan saat pembayaran diverifikasi.'],
-        'student_card' => ['label' => 'Nomor KTM', 'short' => 'KTM', 'when' => 'Diberikan saat KTM diterbitkan, kecuali staf mengetik nomor sendiri.'],
+        'application' => ['label' => 'Nomor pendaftaran', 'short' => 'pendaftaran', 'when' => 'Diberikan saat pendaftaran pertama kali diajukan.', 'purpose' => 'Identitas unik tiap pendaftar. Dipakai untuk mencari dan melacak pendaftaran di panel KUI dan agen, serta tampil di portal mahasiswa, ekspor data pendaftar, dan lembar nilai.'],
+        'loa' => ['label' => 'Nomor LOA', 'short' => 'LOA', 'when' => 'Diberikan saat LOA diunggah, kecuali staf mengetik nomor sendiri.', 'purpose' => 'Nomor surat penerimaan (Letter of Acceptance), bukti resmi bahwa mahasiswa diterima. Tercatat bersama berkas LOA dan tampil di detail pendaftar.'],
+        'mou' => ['label' => 'Nomor MOU', 'short' => 'MOU', 'when' => 'Diberikan saat MOU agen disetujui.', 'purpose' => 'Nomor perjanjian kerja sama antara KUI dan agen mitra. Menjadi rujukan kemitraan dan tampil di halaman MOU, dasbor agen, serta data agen.'],
+        'receipt' => ['label' => 'Nomor kwitansi', 'short' => 'kwitansi', 'when' => 'Diberikan saat pembayaran diverifikasi.', 'purpose' => 'Nomor kwitansi sebagai bukti pembayaran yang sah. Tampil di rincian biaya mahasiswa dan daftar pembayaran KUI untuk pencocokan pembayaran.'],
+        'student_card' => ['label' => 'Nomor KTM', 'short' => 'KTM', 'when' => 'Diberikan saat KTM diterbitkan, kecuali staf mengetik nomor sendiri.', 'purpose' => 'Nomor identitas mahasiswa asing selama masa studi. Tercetak di KTM dan tampil di portal mahasiswa serta data akademik.'],
     ],
     'segment_types' => [
         'text' => 'Teks tetap',

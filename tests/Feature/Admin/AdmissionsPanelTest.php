@@ -17,6 +17,7 @@ use App\Filament\Admin\Resources\StudentResource\Pages\ListApplicants;
 use App\Filament\Admin\Resources\StudentResource\Pages\ViewApplicant;
 use App\Models\Faculty;
 use App\Models\PaymentAccount;
+use App\Models\Program;
 use App\Models\Student;
 use App\Models\User;
 use App\Notifications\ApplicationSubmitted;
@@ -27,6 +28,7 @@ use App\Workflow\SubmissionChecklist;
 use Filament\Actions\CreateAction;
 use Filament\Facades\Filament;
 use Filament\Livewire\DatabaseNotifications;
+use Filament\Tables\Actions\EditAction;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Channels\DatabaseChannel;
 use Illuminate\Support\Str;
@@ -499,7 +501,7 @@ class AdmissionsPanelTest extends WorkflowTestCase
             ->test(DatabaseNotifications::class)
             ->assertSee(__('admin.shell.notifications.unread', ['count' => 1]))
             ->assertSee($student->full_name)
-            ->assertSeeHtml(StudentResource::getUrl('view', ['record' => $student], panel: 'admin'))
+            ->assertSeeHtml(StudentResource::getUrl('view', ['record' => $student], isAbsolute: false, panel: 'admin'))
             ->call('markNotificationAsRead', $admin->notifications()->value('id'))
             ->assertDontSee(__('admin.shell.notifications.unread', ['count' => 1]))
             ->call('clearNotifications')
@@ -546,8 +548,34 @@ class AdmissionsPanelTest extends WorkflowTestCase
                 'admission_fee' => 0,
                 'tuition_fee' => 0,
             ])
-            ->assertHasActionErrors(['admission_fee' => 'min', 'tuition_fee' => 'min']);
+            ->assertHasActionErrors(['admission_fee', 'tuition_fee'])
+            ->assertHasErrors(['mountedActionsData.0.admission_fee' => __('validation.min.numeric', [
+                'attribute' => Str::lower(__('admin.program.fields.admission_fee')),
+                'min' => 'Rp 1',
+            ])]);
 
         $this->assertDatabaseMissing('programs', ['code' => 'ND-FREE']);
+    }
+
+    public function test_program_fees_accept_thousand_separators_and_show_them_when_editing(): void
+    {
+        Livewire::actingAs($this->superAdmin())
+            ->test(ProgramResource\Pages\ManagePrograms::class)
+            ->callAction(CreateAction::class, data: [
+                'faculty_id' => Faculty::create(['name' => 'Fakultas Teknik', 'code' => 'FT'])->id,
+                'name' => 'Bahasa Indonesia',
+                'code' => 'ND-SEP',
+                'admission_fee' => '200.000',
+                'tuition_fee' => '4.000.000',
+            ])
+            ->assertHasNoActionErrors();
+
+        $program = Program::where('code', 'ND-SEP')->sole();
+        $this->assertSame(['200000.00', '4000000.00'], [$program->admission_fee, $program->tuition_fee]);
+
+        Livewire::actingAs($this->superAdmin())
+            ->test(ProgramResource\Pages\ManagePrograms::class)
+            ->mountTableAction(EditAction::class, $program->getKey())
+            ->assertTableActionDataSet(['admission_fee' => '200.000', 'tuition_fee' => '4.000.000']);
     }
 }

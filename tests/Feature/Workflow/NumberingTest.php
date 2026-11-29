@@ -149,6 +149,26 @@ class NumberingTest extends WorkflowTestCase
         $this->assertSame('MOU/SIPMA/2026/0001', $approved->mou_number);
     }
 
+    public function test_each_number_type_explains_what_it_is_for(): void
+    {
+        foreach (['id', 'en'] as $locale) {
+            app()->setLocale($locale);
+
+            foreach (NumberType::cases() as $type) {
+                $this->assertNotSame("numbering.types.{$type->value}.purpose", $type->purpose(), "{$locale}: {$type->value}");
+            }
+        }
+
+        app()->setLocale('en');
+
+        foreach (NumberType::cases() as $type) {
+            $this->actingAs($this->superAdmin())
+                ->get(NumberingSettings::getUrl(['type' => $type->value]))
+                ->assertOk()
+                ->assertSee($type->purpose());
+        }
+    }
+
     public function test_only_super_admin_can_open_and_save_the_settings(): void
     {
         $faculty = Faculty::create(['name' => 'Fakultas Teknik', 'code' => 'FT']);

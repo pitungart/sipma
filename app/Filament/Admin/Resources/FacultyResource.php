@@ -44,12 +44,35 @@ class FacultyResource extends Resource
     }
 
     /**
-     * programs_count dipakai kolom tabel sekaligus penentu apakah Hapus boleh dipakai,
+     * Hitungan pemakaian dipakai kolom tabel sekaligus penentu apakah Hapus boleh dipakai,
      * jadi dimuat di sini agar tetap ada walau kolomnya disembunyikan.
+     * Alias usage_* menghitung juga data yang diarsipkan: fakultas dihapus permanen, jadi baris
+     * arsip pun tetap ditolak/terseret oleh foreign key.
      */
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->withCount('programs');
+        return parent::getEloquentQuery()->withCount([
+            'programs',
+            'programs as usage_programs_count' => fn (Builder $query) => $query->withTrashed(),
+            'lecturers as usage_lecturers_count' => fn (Builder $query) => $query->withTrashed(),
+            'teachingDecrees as usage_decrees_count' => fn (Builder $query) => $query->withTrashed(),
+            'users as usage_admins_count',
+        ]);
+    }
+
+    /**
+     * Alasan Hapus dimatikan, atau null bila fakultas belum dipakai di mana pun.
+     * Program ikut terhapus (cascade), dosen dan SK Mengajar ditolak database (restrict),
+     * dan admin fakultas akan kehilangan fakultasnya (null) — semuanya dianggap "dipakai".
+     */
+    public static function deleteBlockedReason(Faculty $record): ?string
+    {
+        return static::usageBlockedReason([
+            'programs' => $record->usage_programs_count ?? $record->programs()->withTrashed()->count(),
+            'lecturers' => $record->usage_lecturers_count ?? $record->lecturers()->withTrashed()->count(),
+            'decrees' => $record->usage_decrees_count ?? $record->teachingDecrees()->withTrashed()->count(),
+            'admins' => $record->usage_admins_count ?? $record->users()->count(),
+        ]);
     }
 
     public static function form(Form $form): Form
@@ -103,13 +126,9 @@ class FacultyResource extends Resource
             ])
             ->actions([
                 static::editAction(),
-                // Fakultas yang masih punya program ditolak database (FK). Tombolnya tetap
-                // ditampilkan tapi mati, supaya alasannya terbaca.
-                static::deleteAction()
-                    ->disabled(fn (Faculty $record): bool => ($record->programs_count ?? 0) > 0)
-                    ->tooltip(fn (Faculty $record): string => ($record->programs_count ?? 0) > 0
-                        ? __('admin.faculty.delete_blocked')
-                        : __('admin.master.delete')),
+                // Fakultas yang masih dipakai tidak boleh dihapus; tombolnya tampak mati dan
+                // tooltip-nya menyebut apa saja yang masih memakainya.
+                ...static::guardedDeleteActions(fn (Faculty $record): ?string => static::deleteBlockedReason($record)),
             ])
             ->bulkActions([]);
     }

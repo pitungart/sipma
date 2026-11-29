@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -53,5 +54,13 @@ class Lecturer extends Model
     public function faculty(): BelongsTo
     {
         return $this->belongsTo(Faculty::class);
+    }
+
+    /**
+     * Penugasan mengajar di SK Mengajar (satu baris per mata kuliah).
+     */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(TeachingAssignment::class);
     }
 }

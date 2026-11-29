@@ -131,7 +131,7 @@ class AcademicRubricPortalTest extends WorkflowTestCase
         $student = $this->enrolled();
 
         $this->assertStringContainsString(
-            AcademicRubric::getUrl(panel: 'app'),
+            AcademicRubric::getUrl(isAbsolute: false, panel: 'app'),
             json_encode((new GradesPublished(1))->toDatabase($student->user), JSON_UNESCAPED_SLASHES),
         );
     }

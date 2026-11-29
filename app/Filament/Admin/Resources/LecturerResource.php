@@ -7,6 +7,7 @@ use App\Filament\Admin\Resources\Concerns\MasterData;
 use App\Filament\Admin\Resources\LecturerResource\Pages;
 use App\Models\Faculty;
 use App\Models\Lecturer;
+use App\Models\TeachingAssignment;
 use Filament\Facades\Filament;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -57,7 +58,22 @@ class LecturerResource extends Resource
         return parent::getEloquentQuery()
             ->withoutGlobalScopes([SoftDeletingScope::class]) // filter "dihapus" mengaturnya sendiri
             ->visibleTo(Filament::auth()->user())
-            ->with('faculty');
+            ->with('faculty')
+            // Penentu Hapus: jumlah SK Mengajar (berbeda) tempat dosen ini ditugaskan, termasuk SK arsip
+            ->addSelect(['usage_decrees_count' => TeachingAssignment::query()
+                ->selectRaw('count(distinct teaching_decree_id)')
+                ->whereColumn('lecturer_id', 'lecturers.id')]);
+    }
+
+    /**
+     * Dosen yang sudah tercantum di SK Mengajar tidak boleh dihapus; sarannya dinonaktifkan.
+     */
+    public static function deleteBlockedReason(Lecturer $record): ?string
+    {
+        return static::usageBlockedReason([
+            'decrees' => $record->usage_decrees_count
+                ?? $record->assignments()->distinct()->count('teaching_decree_id'),
+        ], suggestDeactivate: true);
     }
 
     public static function form(Form $form): Form
@@ -147,7 +163,7 @@ class LecturerResource extends Resource
             ])
             ->actions([
                 static::editAction(),
-                static::deleteAction(),
+                ...static::guardedDeleteActions(fn (Lecturer $record): ?string => static::deleteBlockedReason($record)),
                 static::restoreAction(),
             ])
             ->bulkActions([]);

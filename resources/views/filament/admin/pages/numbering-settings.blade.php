@@ -38,7 +38,7 @@
     </div>
 
     <section class="sipma-card sipma-clip" wire:key="editor-{{ $type->value }}">
-        {{-- Kepala kartu (gelap): jenis + kapan terbit di kiri, pratinjau langsung di kanan --}}
+        {{-- Kepala kartu: jenis, kapan terbit, dan fungsi nomor di kiri; pratinjau langsung di kanan --}}
         <div class="sipma-num-head">
             {{-- Latar abstrak: shape berwarna yang ditumpuk lalu diburamkan (dekoratif) --}}
             <div class="sipma-num-aura" aria-hidden="true">
@@ -56,6 +56,7 @@
                     <span class="sipma-num-head-when">{{ $type->issuedWhen() }}</span>
                 </div>
                 <h2 class="sipma-num-head-title">{{ $type->getLabel() }}</h2>
+                <p class="sipma-num-head-desc">{{ $type->purpose() }}</p>
             </div>
 
             <div class="sipma-num-live">

@@ -2463,7 +2463,7 @@ select.fi-select-input:has(option[value='']:checked) {
     height: 16px;
 }
 
-.fi-ta-actions .fi-icon-btn.sipma-row-delete:hover {
+.fi-ta-actions .fi-icon-btn.sipma-row-delete:not(.sipma-action-blocked):hover {
     background-color: var(--sp-danger-l);
     color: var(--sp-danger-ink);
 }
@@ -2471,6 +2471,37 @@ select.fi-select-input:has(option[value='']:checked) {
 .fi-ta-actions .fi-icon-btn:disabled,
 .fi-ta-actions .fi-icon-btn.fi-disabled {
     opacity: 0.4;
+}
+
+/* Data master yang baru ditambah/diubah (ManageMasterData::pinRecord): naik ke baris teratas,
+   sorot singkat lalu tinggal garis aksen di kiri sampai halaman dimuat ulang. */
+.fi-ta-row.sipma-row-pinned > td {
+    animation: sipma-row-pinned 2.4s ease-out;
+}
+
+.fi-ta-row.sipma-row-pinned > td:first-child {
+    box-shadow: inset 3px 0 0 var(--sp-primary);
+}
+
+@keyframes sipma-row-pinned {
+    from {
+        background-color: var(--sp-primary-l);
+    }
+
+    to {
+        background-color: transparent;
+    }
+}
+
+/* Hapus yang terblokir (MasterData::guardedDeleteActions): tampak mati tapi bukan disabled,
+   supaya tooltip alasannya tetap muncul saat di-hover. */
+.fi-ta-actions .fi-icon-btn.sipma-action-blocked,
+.fi-ta-actions .fi-icon-btn.sipma-action-blocked:hover,
+.fi-ta-actions .fi-icon-btn.sipma-action-blocked:focus-visible {
+    opacity: 0.4;
+    cursor: not-allowed;
+    background-color: transparent;
+    color: var(--sp-muted);
 }
 
 /* Modal form: kepala bergaris dengan tile ikon 38px, subjudul kecil */
@@ -3885,6 +3916,15 @@ select.fi-select-input:has(option[value='']:checked) {
     color: #33368A;
 }
 
+/* Fungsi nomor: untuk apa dan di mana dipakai */
+.sipma-num-head-desc {
+    max-width: 620px;
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #4D5375;
+}
+
 /* Kotak pratinjau: kaca buram transparan bertepi putih */
 .sipma-num-live {
     min-width: 300px;
@@ -3986,7 +4026,8 @@ select.fi-select-input:has(option[value='']:checked) {
     color: #FFFFFF;
 }
 
-.dark .sipma-num-head-when {
+.dark .sipma-num-head-when,
+.dark .sipma-num-head-desc {
     color: rgba(255, 255, 255, 0.85);
 }
 

@@ -201,7 +201,7 @@ class StudentsTest extends WorkflowTestCase
         $workflow->requestRevision($student->fresh(), 'Please fix the photo.');
 
         $this->actingAs($agent->user);
-        Notification::assertSentTo($agent->user, RevisionRequested::class, fn (RevisionRequested $n): bool => $n->toDatabase($agent->user)['actions'][0]['url'] === StudentResource::getUrl('view', ['record' => $student], panel: 'agent'));
+        Notification::assertSentTo($agent->user, RevisionRequested::class, fn (RevisionRequested $n): bool => $n->toDatabase($agent->user)['actions'][0]['url'] === StudentResource::getUrl('view', ['record' => $student], isAbsolute: false, panel: 'agent'));
 
         $page = Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])
             ->assertSee('Please fix the photo.')

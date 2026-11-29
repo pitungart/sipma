@@ -41,6 +41,14 @@ enum NumberType: string implements HasLabel
     }
 
     /**
+     * Fungsi nomor ini — untuk apa dan di mana dipakai; ditampilkan di halaman pengaturan.
+     */
+    public function purpose(): string
+    {
+        return __("numbering.types.{$this->value}.purpose");
+    }
+
+    /**
      * Susunan bawaan (juga diisi NumberFormatSeeder), mis. LOA/SIPMA/2026/0001.
      *
      * @return array{separator: NumberSeparator, segments: list<array<string, mixed>>}

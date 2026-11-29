@@ -281,7 +281,7 @@ class StudentCardPortalTest extends WorkflowTestCase
     {
         $card = $this->issued();
         $user = $card->student->user;
-        $url = StudentCardPage::getUrl(panel: 'app');
+        $url = StudentCardPage::getUrl(isAbsolute: false, panel: 'app');
 
         foreach ([new StudentCardIssued($card), new StudentCardRevoked($card)] as $notification) {
             $this->assertStringContainsString($url, json_encode($notification->toDatabase($user), JSON_UNESCAPED_SLASHES));

@@ -5,6 +5,7 @@ namespace App\Filament\Admin\Resources;
 use App\Enums\UserRole;
 use App\Filament\Admin\Resources\Concerns\MasterData;
 use App\Filament\Admin\Resources\ProgramResource\Pages;
+use App\Filament\Forms\Components\RupiahInput;
 use App\Models\Faculty;
 use App\Models\Program;
 use App\Models\User;
@@ -66,7 +67,28 @@ class ProgramResource extends Resource
     {
         return parent::getEloquentQuery()
             ->withoutGlobalScopes([SoftDeletingScope::class]) // filter "dihapus" mengaturnya sendiri
-            ->visibleTo(Filament::auth()->user());
+            ->visibleTo(Filament::auth()->user())
+            // Penentu Hapus (deleteBlockedReason); data yang diarsipkan ikut dihitung
+            ->withCount([
+                'students as usage_students_count' => fn (Builder $query) => $query->withTrashed(),
+                'mous as usage_mous_count',
+                'courses as usage_courses_count' => fn (Builder $query) => $query->withTrashed(),
+                'paymentAccounts as usage_payment_accounts_count',
+            ]);
+    }
+
+    /**
+     * Program yang sudah dipakai pendaftar/mahasiswa, MOU agen, mata kuliah, atau rekening khusus
+     * tidak boleh dihapus; sarannya dinonaktifkan. null bila belum dipakai.
+     */
+    public static function deleteBlockedReason(Program $record): ?string
+    {
+        return static::usageBlockedReason([
+            'students' => $record->usage_students_count ?? $record->students()->withTrashed()->count(),
+            'mous' => $record->usage_mous_count ?? $record->mous()->count(),
+            'courses' => $record->usage_courses_count ?? $record->courses()->withTrashed()->count(),
+            'payment_accounts' => $record->usage_payment_accounts_count ?? $record->paymentAccounts()->count(),
+        ], suggestDeactivate: true);
     }
 
     public static function form(Form $form): Form
@@ -212,7 +234,7 @@ class ProgramResource extends Resource
             ])
             ->actions([
                 static::editAction(),
-                static::deleteAction(),
+                ...static::guardedDeleteActions(fn (Program $record): ?string => static::deleteBlockedReason($record)),
                 static::restoreAction(),
             ])
             ->bulkActions([]);
@@ -226,16 +248,13 @@ class ProgramResource extends Resource
     }
 
     /**
-     * Semua nominal rupiah (tanpa desimal di input agar mudah dibaca).
+     * Semua nominal rupiah, tanpa desimal dan dengan pemisah ribuan saat mengetik.
      */
-    private static function feeField(string $name, string $label): Forms\Components\TextInput
+    private static function feeField(string $name, string $label): RupiahInput
     {
-        return Forms\Components\TextInput::make($name)
+        return RupiahInput::make($name)
             ->label($label)
-            ->prefix('Rp')
-            ->numeric()
-            ->minValue(1) // biaya tidak boleh Rp 0: pendaftar tidak bisa disetujui tanpa tagihan
-            ->step(1000)
+            ->minAmount(1) // biaya tidak boleh Rp 0: pendaftar tidak bisa disetujui tanpa tagihan
             ->required();
     }
 

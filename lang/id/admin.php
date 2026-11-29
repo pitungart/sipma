@@ -694,11 +694,26 @@ return [
         'all_fee_types' => 'Semua jenis biaya',
     ],
 
+    'usage' => [
+        'blocked' => 'Tidak bisa dihapus: masih dipakai oleh :usage.',
+        'deactivate' => 'Nonaktifkan saja agar tidak dipakai lagi.',
+        'and' => 'dan',
+        'items' => [
+            'programs' => ':count program',
+            'lecturers' => ':count dosen',
+            'decrees' => ':count SK Mengajar',
+            'admins' => ':count admin fakultas',
+            'students' => ':count pendaftar/mahasiswa',
+            'mous' => ':count MOU agen',
+            'courses' => ':count mata kuliah',
+            'payment_accounts' => ':count rekening khusus program',
+        ],
+    ],
+
     'faculty' => [
         'label' => 'Fakultas',
         'plural' => 'Fakultas',
         'hint' => 'Fakultas yang menaungi program non-gelar di Universitas Udayana.',
-        'delete_blocked' => 'Fakultas ini masih punya program. Pindahkan atau hapus programnya dulu.',
         'summary' => [
             'total' => 'fakultas',
             'with_programs' => 'punya program',

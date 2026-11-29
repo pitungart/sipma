@@ -81,10 +81,28 @@ abstract class SipmaNotification extends Notification implements ShouldQueue
             ->actions([
                 Action::make('open')
                     ->label(__('workflow.notifications.open'))
-                    ->url($this->url($notifiable))
+                    ->url($this->relativeUrl($this->url($notifiable)))
                     ->markAsRead(),
             ])
             ->getDatabaseMessage();
+    }
+
+    /**
+     * Lonceng menyimpan path relatif (/admin/...), bukan URL absolut. Notifikasi yang dikirim
+     * dari perintah terjadwal (CLI) membentuk URL dari APP_URL, yang bisa berbeda dengan host
+     * yang dibuka pengguna (mis. tanpa :8000). Path relatif selalu mengikuti host saat ini.
+     */
+    protected function relativeUrl(string $url): string
+    {
+        $root = rtrim(url('/'), '/');
+
+        if ($root !== '' && str_starts_with($url, $root)) {
+            $path = substr($url, strlen($root));
+
+            return $path === '' || ! str_starts_with($path, '/') ? '/'.$path : $path;
+        }
+
+        return $url;
     }
 
     public function toMail(User $notifiable): MailMessage

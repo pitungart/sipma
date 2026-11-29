@@ -137,7 +137,7 @@ class OnboardingTest extends WorkflowTestCase
         app(MouWorkflow::class)->reject($mou, 'Company stamp is missing');
 
         Notification::assertSentTo($agent->user, MouReviewed::class, function (MouReviewed $n) use ($agent): bool {
-            return $n->toDatabase($agent->user)['actions'][0]['url'] === ManageMou::getUrl(panel: 'agent');
+            return $n->toDatabase($agent->user)['actions'][0]['url'] === ManageMou::getUrl(isAbsolute: false, panel: 'agent');
         });
 
         $this->actingAs($agent->user)
