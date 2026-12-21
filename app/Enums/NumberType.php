@@ -7,12 +7,13 @@ use Filament\Support\Contracts\HasLabel;
 /**
  * Nomor yang dibuat sistem dan formatnya bisa diatur Super Admin di Sistem → Penomoran
  * (keputusan 7 Oktober 2026). Format bawaan dipakai sampai diubah.
+ *
+ * Hanya dokumen yang lahir di SIPMA. Nomor MOU (ditandatangani Rektor) dan LOA (ditandatangani
+ * WR4) berasal dari sistem surat universitas, jadi diketik staf saat dicatat (30 November 2026).
  */
 enum NumberType: string implements HasLabel
 {
     case Application = 'application';
-    case Loa = 'loa';
-    case Mou = 'mou';
     case Receipt = 'receipt';
     case StudentCard = 'student_card';
 
@@ -25,8 +26,6 @@ enum NumberType: string implements HasLabel
     {
         return match ($this) {
             self::Application => 'lucide-clipboard-list',
-            self::Loa => 'lucide-file-badge',
-            self::Mou => 'lucide-handshake',
             self::Receipt => 'lucide-receipt-text',
             self::StudentCard => 'lucide-id-card',
         };
@@ -49,7 +48,7 @@ enum NumberType: string implements HasLabel
     }
 
     /**
-     * Susunan bawaan (juga diisi NumberFormatSeeder), mis. LOA/SIPMA/2026/0001.
+     * Susunan bawaan (juga diisi NumberFormatSeeder), mis. KW/SIPMA/2026/0001.
      *
      * @return array{separator: NumberSeparator, segments: list<array<string, mixed>>}
      */
@@ -61,8 +60,6 @@ enum NumberType: string implements HasLabel
 
         return match ($this) {
             self::Application => ['separator' => NumberSeparator::Dash, 'segments' => [$text('SP'), $year(2), $sequence]],
-            self::Loa => ['separator' => NumberSeparator::Slash, 'segments' => [$text('LOA'), $text('SIPMA'), $year(4), $sequence]],
-            self::Mou => ['separator' => NumberSeparator::Slash, 'segments' => [$text('MOU'), $text('SIPMA'), $year(4), $sequence]],
             self::Receipt => ['separator' => NumberSeparator::Slash, 'segments' => [$text('KW'), $text('SIPMA'), $year(4), $sequence]],
             self::StudentCard => ['separator' => NumberSeparator::Dash, 'segments' => [$text('KTMA'), $year(4), $sequence]],
         };
@@ -75,8 +72,7 @@ enum NumberType: string implements HasLabel
     {
         return match ($this) {
             self::Application => 'submitted_at',
-            self::Loa => 'issued_at',
-            self::Mou, self::Receipt => 'verified_at',
+            self::Receipt => 'verified_at',
             // issued_at hanya tanggal; created_at membedakan beberapa KTM yang terbit di hari yang sama
             self::StudentCard => 'created_at',
         };
@@ -91,8 +87,6 @@ enum NumberType: string implements HasLabel
     {
         return match ($this) {
             self::Application => ['students', 'registration_number'],
-            self::Loa => ['loas', 'loa_number'],
-            self::Mou => ['mous', 'mou_number'],
             self::Receipt => ['payments', 'receipt_number'],
             self::StudentCard => ['student_cards', 'card_number'],
         };

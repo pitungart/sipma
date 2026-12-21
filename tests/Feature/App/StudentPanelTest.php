@@ -4,7 +4,6 @@ namespace Tests\Feature\App;
 
 use App\Enums\DocumentType;
 use App\Enums\PaymentStatus;
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Enums\UserRole;
 use App\Filament\Admin\Pages\UploadSettings;
@@ -118,7 +117,7 @@ class StudentPanelTest extends WorkflowTestCase
             ->mountAction('uploadDocument', ['type' => DocumentType::Declaration->value])
             ->assertSee(__('workflow.documents.template_link'));
 
-        $this->get(FileTemplates::url(DocumentType::Declaration->value))->assertDownload('surat-pernyataan.pdf');
+        $this->get(FileTemplates::url(DocumentType::Declaration->value))->assertDownload('Template-Declaration-KUI-Udayana.pdf');
         $this->get(UploadSettings::getUrl(panel: 'admin'))->assertForbidden();
     }
 
@@ -225,9 +224,9 @@ class StudentPanelTest extends WorkflowTestCase
 
         Livewire::test(MyApplication::class)
             ->assertSee(Rupiah::format(750_000)) // nominal tetap tampil saat membayar
-            ->callAction('uploadPayment', data: ['file' => $this->file()], arguments: ['type' => PaymentType::AdmissionFee->value])
+            ->callAction('uploadPayment', data: ['file' => $this->file()])
             ->assertHasNoActionErrors();
-        $this->assertSame(PaymentStatus::Pending, $student->payments()->sole()->status);
+        $this->assertSame(PaymentStatus::Pending, $student->payment()->sole()->status);
 
         $notification = new RevisionRequested($student);
         $this->assertSame(MyApplication::getUrl(isAbsolute: false, panel: 'app'), $notification->toDatabase($user)['actions'][0]['url']);

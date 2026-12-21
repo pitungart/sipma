@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\PaymentType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +19,6 @@ class PaymentAccount extends Model
         'bank_name',
         'account_name',
         'va_number',
-        'fee_type',
         'program_id',
         'is_active',
     ];
@@ -28,30 +26,28 @@ class PaymentAccount extends Model
     protected function casts(): array
     {
         return [
-            'fee_type' => PaymentType::class,
             'is_active' => 'boolean',
         ];
     }
 
     /**
-     * Rekening yang berlaku untuk satu jenis biaya pada satu program:
-     * rekening khusus program/jenis biaya, atau rekening umum (kolomnya null).
+     * Rekening yang berlaku untuk satu program: rekening khusus program, atau rekening umum
+     * (program_id null). Sejak 30 November 2026 tidak lagi dibedakan per jenis biaya.
      */
-    public function scopeFor(Builder $query, PaymentType $type, ?string $programId = null): Builder
+    public function scopeFor(Builder $query, ?string $programId = null): Builder
     {
         return $query->where('is_active', true)
-            ->where(fn (Builder $q) => $q->whereNull('fee_type')->orWhere('fee_type', $type))
             ->where(fn (Builder $q) => $q->whereNull('program_id')->orWhere('program_id', $programId));
     }
 
     /**
-     * Rekening paling spesifik untuk jenis biaya & program (khusus program/jenis dulu, lalu umum).
+     * Rekening paling spesifik untuk program (khusus program dulu, lalu umum).
      */
-    public static function bestFor(PaymentType $type, ?string $programId): ?self
+    public static function bestFor(?string $programId): ?self
     {
         return static::query()
-            ->for($type, $programId)
-            ->orderByRaw('program_id is null, fee_type is null')
+            ->for($programId)
+            ->orderByRaw('program_id is null')
             ->first();
     }
 

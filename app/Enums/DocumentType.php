@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+use App\Support\DocumentRules;
 use App\Support\UploadLimits;
 use Filament\Support\Contracts\HasLabel;
 
@@ -23,46 +24,41 @@ enum DocumentType: string implements HasLabel
     }
 
     /**
-     * Dokumen yang harus ada sebelum pendaftaran bisa diajukan: 5 dokumen wajib SOP KUI
-     * ditambah scan paspor (nomor paspor memang diisi di data personal). Keputusan 6 Oktober 2026.
+     * Dokumen yang harus ada sebelum pendaftaran bisa diajukan dan sebelum LOA terbit.
+     * Diatur Super Admin di Sistem → Unggahan berkas (DocumentRules); bawaan: 5 dokumen wajib
+     * SOP KUI ditambah scan paspor (keputusan 6 Oktober 2026).
      *
      * @return list<self>
      */
     public static function required(): array
     {
-        return [
-            self::Photo,
-            self::GuarantorFinancial,
-            self::StudentFinancial,
-            self::Declaration,
-            self::MedicalStatement,
-            self::Passport,
-        ];
+        return array_values(array_filter(self::cases(), fn (self $type): bool => $type->isRequired()));
     }
 
     /**
      * Dokumen opsional yang selalu ditawarkan di daftar unggah (boleh dibiarkan kosong).
+     * "Dokumen lain" tidak termasuk: hanya tampil bila memang diunggah.
      *
      * @return list<self>
      */
     public static function optional(): array
     {
-        return [self::Transcript, self::Recommendation];
+        return array_values(array_filter(self::cases(), fn (self $type): bool => $type !== self::Other && ! $type->isRequired()));
     }
 
     public function isRequired(): bool
     {
-        return in_array($this, self::required(), true);
+        return DocumentRules::isRequired($this);
     }
 
     /**
-     * Ekstensi yang diterima. Foto harus berupa gambar; dokumen lain boleh PDF atau gambar scan.
+     * Ekstensi yang diterima, diatur di Sistem → Unggahan berkas. Foto selalu gambar.
      *
      * @return list<string>
      */
     public function extensions(): array
     {
-        return $this === self::Photo ? ['jpg', 'jpeg', 'png'] : ['pdf', 'jpg', 'jpeg', 'png'];
+        return DocumentRules::extensions($this);
     }
 
     /**

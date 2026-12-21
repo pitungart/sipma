@@ -131,6 +131,7 @@ return [
         'document_approved' => 'Menyetujui :document milik :name',
         'document_revision' => 'Meminta revisi :document milik :name',
         'document_rejected' => 'Menolak :document milik :name',
+        'payment_unpaid' => 'Menerbitkan tagihan pembayaran :name',
         'payment_verified' => 'Memverifikasi pembayaran :name',
         'payment_rejected' => 'Menolak bukti pembayaran :name',
         'mou_approved' => 'Menyetujui MOU :name',

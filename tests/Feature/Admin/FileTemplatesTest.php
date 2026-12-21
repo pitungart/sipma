@@ -9,6 +9,7 @@ use App\Models\Faculty;
 use App\Models\FileTemplate;
 use App\Models\User;
 use App\Support\FileTemplates;
+use App\Support\Locale;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -23,6 +24,8 @@ use Tests\Feature\Workflow\WorkflowTestCase;
 class FileTemplatesTest extends WorkflowTestCase
 {
     private const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+    private const PNG = 'image/png';
 
     protected function setUp(): void
     {
@@ -39,10 +42,10 @@ class FileTemplatesTest extends WorkflowTestCase
         Livewire::test(UploadSettings::class)
             ->assertSee(__('admin.uploads.templates.none'))
             ->callFormComponentAction('declaration.uploadTemplateAction', 'uploadTemplate', data: [
-                'file' => UploadedFile::fake()->create('Surat pernyataan.docx', 120, self::WORD),
+                'file' => UploadedFile::fake()->create('Surat pernyataan.png', 120, self::PNG),
             ])
             ->assertHasNoFormComponentActionErrors()
-            ->assertSee('Surat pernyataan.docx')
+            ->assertSee('Surat pernyataan.png')
             ->assertFormComponentActionVisible('declaration.deleteTemplateAction', 'deleteTemplate');
 
         $first = FileTemplates::find(DocumentType::Declaration->value);
@@ -68,10 +71,11 @@ class FileTemplatesTest extends WorkflowTestCase
         Storage::disk('local')->assertMissing($second->file_path);
     }
 
-    public function test_template_must_be_pdf_or_word_within_the_size_limit(): void
+    public function test_template_must_be_pdf_or_image_within_the_size_limit(): void
     {
         foreach ([
-            UploadedFile::fake()->image('scan.png'),
+            UploadedFile::fake()->create('form.docx', 50, self::WORD),
+            UploadedFile::fake()->create('form.doc', 50, 'application/msword'),
             UploadedFile::fake()->create('big.pdf', FileTemplates::MAX_KB + 1, 'application/pdf'),
         ] as $file) {
             try {
@@ -83,8 +87,10 @@ class FileTemplatesTest extends WorkflowTestCase
         }
 
         $this->assertSame(0, FileTemplate::query()->count());
-        FileTemplates::store(DocumentType::Photo->value, UploadedFile::fake()->create('form.doc', 50, 'application/msword'));
+        FileTemplates::store(DocumentType::Photo->value, UploadedFile::fake()->image('scan.png'));
+        FileTemplates::store(DocumentType::Passport->value, UploadedFile::fake()->image('scan.jpg'));
         $this->assertTrue(FileTemplates::has(DocumentType::Photo->value));
+        $this->assertTrue(FileTemplates::has(DocumentType::Passport->value));
     }
 
     public function test_every_signed_in_user_can_download_but_only_super_admin_manages(): void
@@ -98,7 +104,7 @@ class FileTemplatesTest extends WorkflowTestCase
         $facultyAdmin = User::factory()->create(['role' => UserRole::Admin, 'faculty_id' => $faculty->id]);
 
         foreach ([$this->studentUser(), $this->agent()->user, $facultyAdmin] as $user) {
-            $this->actingAs($user)->get($url)->assertOk()->assertDownload('surat-sehat.pdf');
+            $this->actingAs($user)->get($url)->assertOk()->assertDownload('Template-Medical-Statement-KUI-Udayana.pdf');
         }
 
         // Admin Fakultas tidak bisa membuka halaman pengaturan, jadi tidak bisa mengunggah atau menghapus
@@ -108,14 +114,32 @@ class FileTemplatesTest extends WorkflowTestCase
         $this->get(route('files.template', ['name' => 'payment_proof']))->assertNotFound();
     }
 
+    public function test_downloads_get_a_standard_name_in_the_downloaders_language(): void
+    {
+        FileTemplates::store(DocumentType::Photo->value, UploadedFile::fake()->create('scan_final_v2 (1).PDF', 50, 'application/pdf'));
+
+        $this->assertSame('Template-Photo-3x4-KUI-Udayana', FileTemplates::downloadBaseName(DocumentType::Photo->value));
+
+        app()->setLocale('id');
+        $this->assertSame('Template-Foto-3x4-KUI-Udayana', FileTemplates::downloadBaseName(DocumentType::Photo->value));
+        $this->assertSame('Template-Pernyataan-Keuangan-Penjamin-KUI-Udayana.png', FileTemplates::downloadName(DocumentType::GuarantorFinancial->value, 'templates/abc.png'));
+
+        // Bahasa pengunduh = pilihan bahasa di sesi (pengalih bahasa)
+        $this->actingAs($this->studentUser())
+            ->withSession([Locale::SESSION_KEY => 'id'])
+            ->get(FileTemplates::url(DocumentType::Photo->value))
+            ->assertOk()
+            ->assertDownload('Template-Foto-3x4-KUI-Udayana.pdf');
+    }
+
     public function test_mou_falls_back_to_the_built_in_template(): void
     {
         $this->actingAs($this->agent()->user);
 
         $this->assertTrue(FileTemplates::has(FileTemplates::MOU));
-        $this->get(FileTemplates::url(FileTemplates::MOU))->assertOk()->assertDownload('MOU-template-KUI-Udayana.pdf');
+        $this->get(FileTemplates::url(FileTemplates::MOU))->assertOk()->assertDownload('Template-MOU-KUI-Udayana.pdf');
 
-        FileTemplates::store(FileTemplates::MOU, UploadedFile::fake()->create('MOU KUI 2027.docx', 90, self::WORD));
-        $this->get(FileTemplates::url(FileTemplates::MOU))->assertOk()->assertDownload('mou-kui-2027.docx');
+        FileTemplates::store(FileTemplates::MOU, UploadedFile::fake()->create('MOU KUI 2027.jpg', 90, 'image/jpeg'));
+        $this->get(FileTemplates::url(FileTemplates::MOU))->assertOk()->assertDownload('Template-MOU-KUI-Udayana.jpg');
     }
 }

@@ -47,27 +47,34 @@ final class ApplicantDetails
     }
 
     /**
-     * Semua biaya program beserta rekening tujuan dan bukti bayar terbarunya.
+     * Tagihan program (satu transaksi, keputusan 30 November 2026): rincian biaya pendaftaran +
+     * biaya kuliah, total, rekening tujuan, dan bukti bayarnya. Setelah bukti diunggah, rincian
+     * dan rekening diambil dari salinan di pembayaran agar tidak berubah bila program/VA diubah.
      *
-     * @return Collection<int, array{type: PaymentType, label: string, amount: string, account: ?PaymentAccount, payment: ?Payment, status: ?PaymentStatus}>
+     * @return array{items: list<array{type: PaymentType, label: string, amount: string}>, total: string, account: ?PaymentAccount, payment: ?Payment, status: ?PaymentStatus, open: bool}
      */
-    public static function fees(Student $student): Collection
+    public static function bill(Student $student): array
     {
         $workflow = app(StudentWorkflow::class);
-        $payments = $student->payments()->latest()->get();
+        $payment = $student->payment()->with('paymentAccount')->first();
 
-        return $workflow->requiredPaymentTypes($student)->map(function (PaymentType $type) use ($student, $workflow, $payments): array {
-            $payment = $payments->first(fn (Payment $p): bool => $p->type === $type);
+        $lines = $payment && filled($payment->items)
+            ? $payment->lines()
+            : collect($workflow->feeItems($student))->map(fn (string $amount, string $type): array => ['type' => PaymentType::from($type), 'amount' => $amount])->values();
 
-            return [
-                'type' => $type,
-                'label' => $type->getLabel(),
-                'amount' => Rupiah::format($workflow->feeFor($student, $type)),
-                'account' => PaymentAccount::bestFor($type, $student->program_id),
-                'payment' => $payment,
-                'status' => $payment?->status,
-            ];
-        });
+        return [
+            'items' => $lines->map(fn (array $line): array => [
+                'type' => $line['type'],
+                'label' => $line['type']->getLabel(),
+                'amount' => Rupiah::format($line['amount']),
+            ])->all(),
+            'total' => Rupiah::format($payment?->amount ?? $workflow->totalFee($student)),
+            'account' => $payment?->paymentAccount ?? PaymentAccount::bestFor($student->program_id),
+            'payment' => $payment,
+            'status' => $payment?->status,
+            // Masih harus dibayar: tagihan belum dibayar (atau data lama tanpa tagihan), atau buktinya ditolak
+            'open' => in_array($payment?->status, [null, PaymentStatus::Unpaid, PaymentStatus::Rejected], true),
+        ];
     }
 
     /**

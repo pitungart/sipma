@@ -12,6 +12,13 @@
         <x-filament-actions::modals />
     @else
         <div class="flex flex-col gap-y-6">
+            {{-- Rapat KUI 1 Des 2026: unduh berkas per agen/periode sekaligus --}}
+            @if ($this->canMoveCards())
+                <x-sipma.notice icon="lucide-folder-down" :title="__('admin.applicant.archive.guide_title')">
+                    {{ __('admin.applicant.archive.guide') }}
+                </x-sipma.notice>
+            @endif
+
             {{ $this->table }}
         </div>
     @endif

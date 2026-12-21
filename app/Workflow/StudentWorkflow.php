@@ -123,48 +123,69 @@ final class StudentWorkflow
     }
 
     /**
-     * UC-10: unggah bukti bayar satu jenis biaya, hanya setelah pendaftaran disetujui.
+     * Pendaftar yang didaftarkan KUI (tanpa akun dan tanpa agen) dibuatkan akun portal dari email
+     * pendaftarannya dan diundang membuat password (keputusan 30 November 2026), agar ia menerima
+     * kabar status, bisa mengunggah bukti bayar, dan mengunduh LOA sendiri. Dipanggil panel admin
+     * setelah KUI mengajukan pendaftaran (hanya di sana pendaftar tanpa akun/agen bisa diajukan),
+     * atau dari tombol "Undang ke portal" untuk pendaftar yang sudah diajukan sebelumnya.
+     *
+     * Email kosong atau sudah dipakai akun lain tidak menggagalkan pengajuan; hasilnya dikembalikan
+     * untuk ditampilkan ke admin. Null = bukan pendaftar KUI (punya akun atau dari agen).
      */
-    public function submitPayment(Student $student, PaymentType $type, UploadedFile $proof): Payment
+    public function inviteApplicant(Student $student): ?AccountProvision
+    {
+        if ($student->user_id !== null || $student->agent_id !== null) {
+            return null;
+        }
+
+        $account = StudentAccounts::provision($student);
+
+        if (in_array($account, [AccountProvision::Created, AccountProvision::Linked], true)) {
+            $student->load(['user', 'program']);
+            $student->user->notify(new StudentAccountInvitation($student, StudentAccountInvitation::REGISTERED));
+        }
+
+        return $account;
+    }
+
+    /**
+     * UC-10: unggah / ganti bukti bayar, hanya setelah pendaftaran disetujui. Satu transaksi per
+     * pendaftar (keputusan 30 November 2026): satu bukti untuk tagihan yang terbit saat disetujui
+     * (rincian & VA tagihan tidak berubah). Bisa oleh pendaftar, agennya, atau KUI atas nama
+     * pendaftar.
+     */
+    public function submitPayment(Student $student, UploadedFile $proof): Payment
     {
         $this->expect($student, [StudentStatus::Approved], 'pay');
 
-        if (! $this->requiredPaymentTypes($student)->contains($type)) {
-            throw WorkflowException::because('payment_not_required', ['type' => $type->getLabel()]);
-        }
-
         Validator::validate(['file' => $proof], ['file' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:'.UploadLimits::paymentProof()]]);
 
-        $existing = $student->payments()->where('type', $type)->latest()->first();
+        $existing = $student->payment()->first();
 
         if ($existing?->status === PaymentStatus::Verified) {
-            throw WorkflowException::because('payment_already_verified', ['type' => $type->getLabel()]);
+            throw WorkflowException::because('payment_already_verified');
         }
 
-        $account = PaymentAccount::bestFor($type, $student->program_id);
+        // Tagihan dari persetujuan; data lama tanpa tagihan dibuatkan sekarang
+        $payment = $existing && filled($existing->items) ? $existing : $this->issueBill($student);
+        $old = $payment->proof_file;
 
-        $attributes = [
-            'type' => $type,
-            'amount' => $this->feeFor($student, $type),
-            'payment_account_id' => $account?->getKey(),
-            'va_number' => $account?->va_number, // salinan historis
+        $payment->update([
             'proof_file' => PrivateFiles::store($proof, PrivateFiles::studentDirectory($student->getKey(), 'payments'))['file_path'],
+            'submitted_at' => now(),
             'status' => PaymentStatus::Pending,
             'rejection_note' => null,
             'verified_by' => null,
             'verified_at' => null,
-        ];
+        ]);
 
-        if ($existing) {
-            $old = $existing->proof_file;
-            $existing->update($attributes);
-            PrivateFiles::delete($old);
-            $payment = $existing;
-        } else {
-            $payment = $student->payments()->create($attributes);
-        }
+        PrivateFiles::delete($old);
 
-        Notification::send($this->kui(), new PaymentSubmitted($payment));
+        // Staf KUI yang mengunggah atas nama pendaftar tidak perlu dikabari unggahannya sendiri
+        Notification::send(
+            $this->kui()->reject(fn (User $user): bool => $user->getKey() === auth()->id()),
+            new PaymentSubmitted($payment),
+        );
 
         return $payment;
     }
@@ -256,7 +277,10 @@ final class StudentWorkflow
             throw WorkflowException::because(...$problem);
         }
 
-        $student->update(['status' => StudentStatus::Approved, 'revision_note' => null]);
+        DB::transaction(function () use ($student): void {
+            $student->update(['status' => StudentStatus::Approved, 'revision_note' => null]);
+            $this->issueBill($student);
+        });
 
         $student->owner()?->notify(new ApplicationApproved($student));
 
@@ -302,17 +326,24 @@ final class StudentWorkflow
     }
 
     /**
-     * UC-26: unggah LOA bertanda tangan. Hanya setelah disetujui dan semua biaya terverifikasi.
-     * Nomor LOA otomatis (Sistem → Penomoran) bila staf tidak mengisinya.
+     * UC-26: unggah LOA bertanda tangan. Hanya setelah disetujui dan pembayaran terverifikasi.
+     *
+     * Nomor LOA = nomor surat dinas universitas yang tertera di LOA bertanda tangan WR4
+     * (mis. B/6314/UN14.I/TM.00.09/2026), wajib diketik staf. SIPMA tidak membuat nomor LOA
+     * (30 November 2026).
      */
-    public function issueLoa(Student $student, UploadedFile $file, ?string $loaNumber = null): Loa
+    public function issueLoa(Student $student, UploadedFile $file, string $loaNumber): Loa
     {
         $this->expect($student, [StudentStatus::Approved], 'issue_loa');
 
-        if (($outstanding = $this->outstandingPayments($student))->isNotEmpty()) {
-            throw WorkflowException::because('payments_outstanding', [
-                'types' => $outstanding->map->getLabel()->implode(', '),
-            ]);
+        if (! $this->isPaid($student)) {
+            throw WorkflowException::because('payments_outstanding');
+        }
+
+        $loaNumber = OfficialNumber::clean($loaNumber, 'loa_number');
+
+        if (Loa::query()->where('loa_number', $loaNumber)->where('student_id', '!=', $student->getKey())->exists()) {
+            throw WorkflowException::because('loa_number_taken', ['number' => $loaNumber]);
         }
 
         Validator::validate(['file' => $file], ['file' => ['file', 'mimes:pdf', 'max:5120']]);
@@ -320,11 +351,8 @@ final class StudentWorkflow
         return DB::transaction(function () use ($student, $file, $loaNumber): Loa {
             $old = $student->loa?->file_path;
 
-            // Nomor manual menang; tanpa itu, unggah ulang memakai nomor lama, LOA baru dapat nomor otomatis.
-            $number = filled($loaNumber) ? $loaNumber : ($student->loa?->loa_number ?? Numbering::next(NumberType::Loa));
-
             $loa = $student->loa()->updateOrCreate([], [
-                'loa_number' => $number,
+                'loa_number' => $loaNumber,
                 'file_path' => PrivateFiles::store($file, PrivateFiles::studentDirectory($student->getKey(), 'loa'))['file_path'],
                 'status' => LoaStatus::Uploaded,
                 'issued_by' => auth()->id(),
@@ -414,27 +442,59 @@ final class StudentWorkflow
     // ── Pembayaran: aturan bersama ───────────────────────────────────────────
 
     /**
-     * Jenis biaya yang wajib dibayar: selalu semua jenis (biaya pendaftaran & biaya kuliah).
-     * Biaya program tidak boleh Rp 0; approve() menolak bila belum ditetapkan.
+     * Rincian biaya yang ditagih dalam satu transaksi: selalu biaya pendaftaran & biaya kuliah
+     * program. Biaya program tidak boleh Rp 0; approve() menolak bila belum ditetapkan.
      *
-     * @return Collection<int, PaymentType>
+     * @return array<string, string> nilai PaymentType => nominal
      */
-    public function requiredPaymentTypes(Student $student): Collection
+    public function feeItems(Student $student): array
     {
-        return collect(PaymentType::cases());
+        return collect(PaymentType::cases())
+            ->mapWithKeys(fn (PaymentType $type): array => [$type->value => $this->feeFor($student, $type)])
+            ->all();
+    }
+
+    public function totalFee(Student $student): string
+    {
+        return number_format(array_sum(array_map('floatval', $this->feeItems($student))), 2, '.', '');
+    }
+
+    /**
+     * Terbitkan tagihan program (status Belum dibayar): rincian biaya, total, dan rekening VA
+     * dikunci saat ini. Tagihan yang sudah ada dilengkapi bila rinciannya kosong (data lama).
+     */
+    private function issueBill(Student $student): Payment
+    {
+        $account = PaymentAccount::bestFor($student->program_id);
+        $bill = [
+            'items' => $this->feeItems($student),
+            'amount' => $this->totalFee($student),
+            'payment_account_id' => $account?->getKey(),
+            'va_number' => $account?->va_number, // salinan historis
+        ];
+
+        $payment = $student->payment()->first();
+
+        if ($payment) {
+            if (blank($payment->items)) {
+                $payment->update($bill);
+            }
+
+            return $payment;
+        }
+
+        return $student->payment()->create([...$bill, 'status' => PaymentStatus::Unpaid]);
     }
 
     /**
      * Alasan pendaftar belum bisa disetujui dari sisi pembayaran: biaya program masih Rp 0, atau
-     * belum ada rekening VA aktif untuk salah satu jenis biaya. Null bila siap ditagih.
+     * belum ada rekening VA aktif untuk programnya. Null bila siap ditagih.
      *
      * @return array{0: string, 1: array<string, string>}|null
      */
     public function paymentSetupProblem(Student $student): ?array
     {
-        $types = $this->requiredPaymentTypes($student);
-
-        $unpriced = $types->filter(fn (PaymentType $type): bool => (float) $this->feeFor($student, $type) <= 0);
+        $unpriced = collect(PaymentType::cases())->filter(fn (PaymentType $type): bool => (float) $this->feeFor($student, $type) <= 0);
 
         if ($unpriced->isNotEmpty()) {
             return ['fees_not_set', [
@@ -443,28 +503,19 @@ final class StudentWorkflow
             ]];
         }
 
-        $noAccount = $types->reject(fn (PaymentType $type): bool => PaymentAccount::bestFor($type, $student->program_id) !== null);
-
-        if ($noAccount->isNotEmpty()) {
-            return ['va_not_set', ['types' => $noAccount->map->getLabel()->implode(', ')]];
+        if (PaymentAccount::bestFor($student->program_id) === null) {
+            return ['va_not_set', ['program' => (string) $student->program?->name]];
         }
 
         return null;
     }
 
     /**
-     * @return Collection<int, PaymentType>
+     * Pembayaran program sudah terverifikasi (syarat LOA).
      */
-    public function outstandingPayments(Student $student): Collection
+    public function isPaid(Student $student): bool
     {
-        $verified = $student->payments()
-            ->where('status', PaymentStatus::Verified)
-            ->pluck('type')
-            ->map(fn (PaymentType $type): string => $type->value);
-
-        return $this->requiredPaymentTypes($student)
-            ->reject(fn (PaymentType $type): bool => $verified->contains($type->value))
-            ->values();
+        return $student->payment()->where('status', PaymentStatus::Verified)->exists();
     }
 
     public function feeFor(Student $student, PaymentType $type): string

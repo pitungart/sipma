@@ -62,6 +62,7 @@ return [
     ],
 
     'payment_status' => [
+        'unpaid' => 'Belum dibayar',
         'pending' => 'Menunggu verifikasi',
         'verified' => 'Terverifikasi',
         'rejected' => 'Ditolak',

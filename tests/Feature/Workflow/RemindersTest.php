@@ -4,7 +4,6 @@ namespace Tests\Feature\Workflow;
 
 use App\Enums\DocumentType;
 use App\Enums\PaymentStatus;
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Models\Program;
 use App\Models\SentReminder;
@@ -12,6 +11,7 @@ use App\Models\Student;
 use App\Notifications\LoaIssued;
 use App\Notifications\PaymentReminder;
 use App\Notifications\SubmissionReminder;
+use App\Support\Rupiah;
 use App\Workflow\StudentWorkflow;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Activitylog\Models\Activity;
@@ -129,8 +129,9 @@ class RemindersTest extends WorkflowTestCase
 
         $this->travel(1)->days();
         $this->artisan('sipma:reminders');
-        Notification::assertSentTo($student->user, PaymentReminder::class, fn (PaymentReminder $n): bool => $n->feeTypes === [PaymentType::AdmissionFee->value, PaymentType::TuitionFee->value]
-            && str_contains($n->toDatabase($student->user)['body'], PaymentType::AdmissionFee->getLabel()));
+        $total = Rupiah::format(app(StudentWorkflow::class)->totalFee($student));
+        Notification::assertSentTo($student->user, PaymentReminder::class, fn (PaymentReminder $n): bool => $n->total === $total
+            && str_contains($n->toDatabase($student->user)['body'], $total));
 
         $this->artisan('sipma:reminders'); // hari yang sama
         Notification::assertSentTimes(PaymentReminder::class, 1);
@@ -139,9 +140,8 @@ class RemindersTest extends WorkflowTestCase
         $this->artisan('sipma:reminders');
         Notification::assertSentTimes(PaymentReminder::class, 2);
 
-        // Semua bukti diunggah → berhenti; bukti ditolak → diingatkan lagi
-        $payment = app(StudentWorkflow::class)->submitPayment($student, PaymentType::AdmissionFee, $this->file());
-        app(StudentWorkflow::class)->submitPayment($student, PaymentType::TuitionFee, $this->file());
+        // Bukti diunggah → berhenti; bukti ditolak → diingatkan lagi
+        $payment = app(StudentWorkflow::class)->submitPayment($student, $this->file());
         $this->travel(1)->days();
         $this->artisan('sipma:reminders');
         Notification::assertSentTimes(PaymentReminder::class, 2);

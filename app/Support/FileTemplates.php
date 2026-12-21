@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
 /**
  * Template berkas (Sistem → Unggahan berkas, keputusan 26 Oktober 2026): Super Admin mengunggah,
@@ -20,12 +21,13 @@ final class FileTemplates
 {
     public const MOU = 'mou';
 
-    public const EXTENSIONS = ['pdf', 'doc', 'docx'];
+    /** PDF atau gambar saja agar template bisa dipratinjau langsung di peramban (30 November 2026) */
+    public const EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
 
     public const MIME_TYPES = [
         'application/pdf',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'image/jpeg',
+        'image/png',
     ];
 
     public const MAX_KB = 5120;
@@ -43,6 +45,28 @@ final class FileTemplates
     public static function names(): array
     {
         return [...array_map(fn (DocumentType $type): string => $type->value, DocumentType::cases()), self::MOU];
+    }
+
+    /**
+     * Nama unduhan baku (tanpa ekstensi), apa pun nama berkas yang diunggah:
+     * "Template-Foto-3x4-KUI-Udayana". Mengikuti bahasa pengunduh.
+     */
+    public static function downloadBaseName(string $name): string
+    {
+        $label = $name === self::MOU ? 'MOU' : DocumentType::from($name)->getLabel();
+        $words = preg_split('/[^A-Za-z0-9]+/', Str::ascii(str_replace('×', 'x', $label)), -1, PREG_SPLIT_NO_EMPTY);
+
+        return implode('-', ['Template', ...array_map(fn (string $word): string => Str::ucfirst($word), $words), 'KUI', 'Udayana']);
+    }
+
+    /**
+     * Nama unduhan lengkap; ekstensi selalu dari berkas tersimpan (bukan nama asli unggahan).
+     */
+    public static function downloadName(string $name, string $storedPath): string
+    {
+        $extension = pathinfo($storedPath, PATHINFO_EXTENSION);
+
+        return self::downloadBaseName($name).($extension !== '' ? '.'.Str::lower($extension) : '');
     }
 
     public static function isValidName(string $name): bool

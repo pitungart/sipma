@@ -484,7 +484,7 @@ class ViewAcademicStudent extends ViewRecord
             'facts' => $this->facts($student),
             'profile' => ApplicantDetails::profile($student, withEnrollment: true),
             'documents' => $canVerify ? ApplicantDetails::documents($student) : collect(),
-            'fees' => $canVerify ? ApplicantDetails::fees($student) : collect(),
+            'bill' => $canVerify ? ApplicantDetails::bill($student) : null,
             'visa' => $student->visaStatus,
             'canEditVisa' => $this->canEditVisa(),
             'activeCard' => $cards->first(fn (StudentCard $card): bool => $card->isActive()),

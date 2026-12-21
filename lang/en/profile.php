@@ -131,6 +131,7 @@ return [
         'document_approved' => 'Approved :document for :name',
         'document_revision' => 'Requested a revision of :document for :name',
         'document_rejected' => 'Rejected :document for :name',
+        'payment_unpaid' => 'Issued the payment bill for :name',
         'payment_verified' => 'Verified the payment from :name',
         'payment_rejected' => 'Rejected the payment proof from :name',
         'mou_approved' => 'Approved the MOU from :name',

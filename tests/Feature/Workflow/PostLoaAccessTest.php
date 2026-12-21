@@ -128,8 +128,13 @@ class PostLoaAccessTest extends WorkflowTestCase
         parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
         $this->assertTrue(Password::broker()->tokenExists($user, $query['token']));
 
+        // Host/port berbeda dari APP_URL (mis. email dari antrean tanpa :8000) tetap sah
+        $elsewhere = 'http://localhost:8000'.parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY);
+        $this->assertStringContainsString('/app/password-reset/reset', (string) $this->get($elsewhere)->headers->get('Location'));
+
         // Tanda tangan diubah → minta tautan baru
         $this->get($url.'x')->assertRedirect(Filament::getPanel('app')->getRequestPasswordResetUrl());
+        $this->get(str_replace('h=', 'h=0', $url))->assertRedirect(Filament::getPanel('app')->getRequestPasswordResetUrl());
 
         // Kedaluwarsa → minta tautan baru
         $this->travel(config('sipma.invitation_days') + 1)->days();

@@ -26,7 +26,7 @@ return [
             'waiting' => ['title' => 'Sedang diperiksa KUI', 'body' => 'KUI sedang memeriksa pendaftaran Anda. Anda akan menerima notifikasi saat ada keputusan.'],
             'revision' => ['title' => 'Perlu diperbaiki', 'body' => 'KUI meminta perbaikan. Perbaiki dokumen yang ditandai, lalu ajukan lagi.', 'cta' => 'Perbaiki sekarang'],
             'pay' => ['title' => 'Pendaftaran disetujui — silakan bayar', 'body' => 'Belum dibayar: :fees. Transfer ke nomor VA lalu unggah bukti transfernya.', 'cta' => 'Bayar & unggah bukti'],
-            'payment_review' => ['title' => 'Pembayaran sedang diperiksa', 'body' => 'KUI sedang memeriksa bukti bayar Anda. LOA terbit setelah semua biaya terverifikasi.'],
+            'payment_review' => ['title' => 'Pembayaran sedang diperiksa', 'body' => 'KUI sedang memeriksa bukti bayar Anda. LOA terbit setelah pembayaran terverifikasi.'],
             'loa' => ['title' => 'LOA sudah terbit', 'body' => 'Selamat! Letter of Acceptance Anda sudah bisa diunduh. KTM dan rubrik akademik terbuka setelah KUI mengaktifkan status Anda.'],
             'active' => ['title' => 'Anda terdaftar aktif', 'body' => 'KUI sudah menandai Anda sebagai mahasiswa aktif. KTM dan rubrik akademik Anda ada di menu samping setelah disiapkan KUI.'],
             'completed' => ['title' => 'Program selesai', 'body' => 'Program Anda sudah selesai. Data pendaftaran dan LOA tetap bisa Anda lihat di sini.'],

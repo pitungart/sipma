@@ -11,6 +11,7 @@ use App\Models\Student;
 use App\Models\StudentCard;
 use App\Models\TeachingDecree;
 use App\Models\User;
+use App\Support\ApplicantDocumentArchive;
 use App\Support\FileTemplates;
 use App\Support\PrivateFiles;
 use App\Support\StudentCardArchive;
@@ -41,7 +42,7 @@ class PrivateFileController extends Controller
     {
         Gate::authorize('view', $payment);
 
-        return $this->respond($request, $payment->proof_file, 'payment-'.$payment->type->value);
+        return $this->respond($request, $payment->proof_file, 'payment');
     }
 
     public function mou(Request $request, Mou $mou): StreamedResponse
@@ -118,6 +119,36 @@ class PrivateFileController extends Controller
     }
 
     /**
+     * ZIP berkas pendaftar dari tautan sekali pakai (tab Dokumen atau aksi massal daftar pendaftar).
+     * Hak buka diperiksa lagi per pendaftar dan per berkas.
+     */
+    public function applicantDocuments(Request $request, string $token): BinaryFileResponse
+    {
+        $archive = ApplicantDocumentArchive::pull($token);
+
+        abort_if($archive === null, 404);
+
+        $students = Student::query()
+            ->visibleTo($request->user())
+            ->with(['documents', 'payment', 'loa'])
+            ->whereKey($archive['ids'])
+            ->orderBy('full_name')
+            ->lazy(100);
+
+        set_time_limit(0);
+
+        ['path' => $path, 'files' => $files] = ApplicantDocumentArchive::build($students, $archive['folders']);
+
+        if ($files === 0) {
+            @unlink($path);
+
+            abort(403);
+        }
+
+        return response()->download($path, $archive['filename'], ['Content-Type' => 'application/zip'])->deleteFileAfterSend();
+    }
+
+    /**
      * Berkas SK mengajar: Super Admin dan Admin Fakultas pemilik SK, juga saat SK-nya sudah dihapus.
      */
     public function teachingDecree(Request $request, TeachingDecree $decree): StreamedResponse
@@ -137,13 +168,14 @@ class PrivateFileController extends Controller
 
         $template = FileTemplates::find($name);
 
+        // Nama unduhan selalu baku (Template-<jenis>-KUI-Udayana), bukan nama asli unggahan
         if ($template === null && $name === FileTemplates::MOU) {
-            return response()->download(resource_path(FileTemplates::MOU_FALLBACK), 'MOU-template-KUI-Udayana.pdf');
+            return response()->download(resource_path(FileTemplates::MOU_FALLBACK), FileTemplates::downloadName($name, FileTemplates::MOU_FALLBACK));
         }
 
         abort_if($template === null, 404);
 
-        return $this->respond($request, $template->file_path, $template->original_name, forceDownload: true);
+        return $this->respond($request, $template->file_path, $template->original_name, forceDownload: true, filename: FileTemplates::downloadName($name, $template->file_path));
     }
 
     /**
@@ -156,12 +188,15 @@ class PrivateFileController extends Controller
         return $this->respond($request, $user->avatar_path, 'avatar');
     }
 
-    private function respond(Request $request, ?string $path, ?string $name, bool $forceDownload = false): StreamedResponse
+    /**
+     * @param  string|null  $filename  nama unduhan yang sudah baku; bila null dibentuk dari $name
+     */
+    private function respond(Request $request, ?string $path, ?string $name, bool $forceDownload = false, ?string $filename = null): StreamedResponse
     {
         abort_unless(PrivateFiles::exists($path), 404);
 
         $disk = Storage::disk(PrivateFiles::DISK);
-        $filename = $this->filename($name, $path);
+        $filename ??= $this->filename($name, $path);
 
         return $forceDownload || $request->boolean('download')
             ? $disk->download($path, $filename)

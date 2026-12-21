@@ -57,14 +57,19 @@ final class StudentAccounts
 
     /**
      * Tautan undangan bertanda tangan; berlaku config('sipma.invitation_days') hari.
+     *
+     * Tanda tangan hanya atas path + query (relatif), bukan host/port: email dibuat oleh pekerja
+     * antrean dari APP_URL, yang bisa berbeda dengan alamat yang dibuka penerima (mis. tanpa
+     * :8000 atau di balik proxy). Tautan tetap tidak bisa diubah isinya.
      */
     public static function invitationUrl(User $user): string
     {
-        return URL::temporarySignedRoute(
+        return url(URL::temporarySignedRoute(
             'invitation.accept',
             now()->addDays((int) config('sipma.invitation_days')),
             ['user' => $user, 'h' => self::fingerprint($user)],
-        );
+            absolute: false,
+        ));
     }
 
     /**

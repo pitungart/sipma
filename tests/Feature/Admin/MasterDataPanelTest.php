@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Admin;
 
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Enums\TeachingRole;
 use App\Enums\UserRole;
@@ -327,7 +326,7 @@ class MasterDataPanelTest extends TestCase
         $this->student($withStudents);
         $this->student($withStudents)->delete();
         Course::create(['program_id' => $withCourse->id, 'code' => 'BIPA-1', 'name' => 'Membaca', 'credits' => 2])->delete();
-        PaymentAccount::create(['bank_name' => 'BNI', 'account_name' => 'KUI', 'va_number' => '988001', 'fee_type' => PaymentType::TuitionFee, 'program_id' => $withAccount->id]);
+        PaymentAccount::create(['bank_name' => 'BNI', 'account_name' => 'KUI', 'va_number' => '988001', 'program_id' => $withAccount->id]);
 
         $this->app->setLocale('id');
 

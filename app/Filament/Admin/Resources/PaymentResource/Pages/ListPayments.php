@@ -13,6 +13,8 @@ class ListPayments extends ListWithStatusTabs
 {
     protected static string $resource = PaymentResource::class;
 
+    protected static string $view = 'filament.admin.payments.list';
+
     public function getSubheading(): ?string
     {
         return __('admin.payment.description');

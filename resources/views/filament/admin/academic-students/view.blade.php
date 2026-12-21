@@ -96,9 +96,7 @@
             {{-- Pembayaran & LOA --}}
             <section x-show="tab === 'payments'" x-cloak class="sipma-section">
                 <ul class="sipma-rows">
-                    @foreach ($fees as $fee)
-                        <x-sipma.fee-row :fee="$fee" wire:key="fee-{{ $fee['type']->value }}" />
-                    @endforeach
+                    <x-sipma.bill-row :bill="$bill" wire:key="bill" />
                 </ul>
                 <x-sipma.loa-row :loa="$record->loa" />
             </section>

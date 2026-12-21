@@ -37,7 +37,7 @@
                 <span>{{ $label }}</span>
                 @if ($key === 'documents')
                     <span class="sipma-master-tab-count">{{ $requiredDone }}/{{ $requiredTotal }}</span>
-                @elseif ($key === 'payments' && $canPay && $fees->contains(fn ($fee) => $fee['status'] !== PaymentStatus::Verified && $fee['status'] !== PaymentStatus::Pending))
+                @elseif ($key === 'payments' && $canPay && $bill['open'])
                     <span class="sipma-master-tab-dot" title="{{ __('agent.students.payments.action_needed') }}"></span>
                 @endif
             </button>
@@ -103,20 +103,18 @@
                 </ol>
             @endif
 
+            @php
+                $payment = $bill['payment'];
+            @endphp
             <ul class="sipma-rows">
-                @foreach ($fees as $fee)
-                    @php
-                        $payment = $fee['payment'];
-                    @endphp
-                    <x-sipma.fee-row :fee="$fee" wire:key="fee-{{ $fee['type']->value }}-{{ $payment?->getKey() }}">
-                        @if ($payment)
-                            {{ ($this->previewPaymentAction)(['payment' => $payment->getKey()]) }}
-                        @endif
-                        @if ($canPay && $payment?->status !== PaymentStatus::Verified)
-                            {{ ($this->uploadPaymentAction)(['type' => $fee['type']->value]) }}
-                        @endif
-                    </x-sipma.fee-row>
-                @endforeach
+                <x-sipma.bill-row :bill="$bill" wire:key="bill-{{ $payment?->getKey() }}-{{ $payment?->status?->value }}">
+                    @if ($payment?->hasProof())
+                        {{ ($this->previewPaymentAction)(['payment' => $payment->getKey()]) }}
+                    @endif
+                    @if ($canPay && $payment?->status !== PaymentStatus::Verified)
+                        {{ $this->uploadPaymentAction }}
+                    @endif
+                </x-sipma.bill-row>
             </ul>
 
             <x-sipma.loa-row :loa="$loa" />

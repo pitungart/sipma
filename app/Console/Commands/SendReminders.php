@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\PaymentStatus;
 use App\Enums\StudentCardStatus;
 use App\Enums\StudentStatus;
 use App\Enums\UserRole;
@@ -24,7 +23,7 @@ use Illuminate\Support\Collection;
  * §5 Penjadwal: pengingat otomatis (lonceng + email bila SIPMA_MAIL_NOTIFICATIONS aktif).
  * - Belum diajukan (draf / perlu revisi) dan tidak diubah sekian hari (SIPMA_SUBMISSION_REMINDER_AFTER),
  *   sekali per masa diam: diubah lalu diam lagi → diingatkan lagi.
- * - Belum bayar setelah disetujui, berjeda SIPMA_PAYMENT_REMINDER_EVERY hari (VA Unud 24 jam).
+ * - Belum bayar setelah disetujui, berjeda SIPMA_PAYMENT_REMINDER_EVERY hari.
  * - KTM mahasiswa Aktif yang habis dalam SIPMA_CARD_EXPIRY_REMINDER_BEFORE hari, sekali per KTM:
  *   ke mahasiswanya dan ringkasan ke Super Admin.
  * Agen menerima satu ringkasan per jenis, mahasiswa mandiri satu per pendaftaran. Setiap kiriman
@@ -122,15 +121,15 @@ class SendReminders extends Command
             ->filter(function (Student $student) use ($cutoff): bool {
                 $last = SentReminder::lastSent(SentReminder::PAYMENT, $student->getKey())?->sent_at ?? $student->updated_at;
 
-                return $last->copy()->startOfDay()->lte($cutoff) && $this->unpaid($student)->isNotEmpty();
+                return $last->copy()->startOfDay()->lte($cutoff) && ApplicantDetails::bill($student)['open'];
             });
 
         $this->byOwner($due)->each(function (Collection $group): void {
             $owner = $group->first()->owner();
-            $unpaid = $group->count() === 1 ? $this->unpaid($group->first()) : collect();
+            $total = $group->count() === 1 ? ApplicantDetails::bill($group->first())['total'] : '';
 
-            $this->deliver($owner, new PaymentReminder($group->values(), $unpaid->map(fn (array $fee): string => $fee['type']->value)->all()), SentReminder::PAYMENT, $group->map->getKey()->all());
-            $this->rows[] = ['Belum bayar', $owner->email, $group->count(), $unpaid->pluck('label')->implode(', ') ?: $group->pluck('full_name')->implode(', ')];
+            $this->deliver($owner, new PaymentReminder($group->values(), $total), SentReminder::PAYMENT, $group->map->getKey()->all());
+            $this->rows[] = ['Belum bayar', $owner->email, $group->count(), $total ?: $group->pluck('full_name')->implode(', ')];
         });
     }
 
@@ -176,16 +175,6 @@ class SendReminders extends Command
             $this->deliver($admin, new StudentCardsExpiring($due), SentReminder::CARD_EXPIRY, $due->map($key)->all());
             $this->rows[] = ['KTM segera habis', $admin->email, $due->count(), $due->map(fn (StudentCard $card): string => $card->student->full_name)->implode(', ')];
         });
-    }
-
-    /**
-     * @return Collection<int, array<string, mixed>>
-     */
-    private function unpaid(Student $student): Collection
-    {
-        return ApplicantDetails::fees($student)
-            ->filter(fn (array $fee): bool => in_array($fee['status'], [null, PaymentStatus::Rejected], true))
-            ->values();
     }
 
     /**

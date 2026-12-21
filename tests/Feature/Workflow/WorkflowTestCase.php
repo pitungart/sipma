@@ -63,20 +63,18 @@ abstract class WorkflowTestCase extends TestCase
     }
 
     /**
-     * Semua biaya pendaftar sudah terverifikasi, jadi LOA boleh diterbitkan.
+     * Pembayaran program pendaftar sudah terverifikasi, jadi LOA boleh diterbitkan.
      */
     protected function paid(Student $student): Student
     {
         $workflow = app(StudentWorkflow::class);
 
-        foreach ($workflow->requiredPaymentTypes($student) as $type) {
-            $student->payments()->create([
-                'type' => $type,
-                'amount' => $workflow->feeFor($student, $type),
-                'status' => PaymentStatus::Verified,
-                'verified_at' => now(),
-            ]);
-        }
+        $student->payment()->updateOrCreate([], [
+            'items' => $workflow->feeItems($student),
+            'amount' => $workflow->totalFee($student),
+            'status' => PaymentStatus::Verified,
+            'verified_at' => now(),
+        ]);
 
         return $student;
     }

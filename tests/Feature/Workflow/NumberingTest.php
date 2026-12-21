@@ -5,7 +5,6 @@ namespace Tests\Feature\Workflow;
 use App\Enums\DocumentType;
 use App\Enums\NumberSeparator;
 use App\Enums\NumberType;
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Enums\UserRole;
 use App\Filament\Admin\Pages\NumberingSettings;
@@ -31,19 +30,19 @@ class NumberingTest extends WorkflowTestCase
 
     public function test_numbers_are_built_from_segments_and_count_per_period(): void
     {
-        $this->format(NumberType::Loa, NumberSeparator::Slash, [
+        $this->format(NumberType::Receipt, NumberSeparator::Slash, [
             ['type' => 'sequence', 'length' => 3, 'reset' => 'monthly', 'starts_at' => 1],
             ['type' => 'text', 'value' => 'UN14.KUI'],
-            ['type' => 'text', 'value' => 'LOA'],
+            ['type' => 'text', 'value' => 'KW'],
             ['type' => 'month', 'style' => 'roman'],
             ['type' => 'year', 'digits' => 4],
         ]);
 
-        $this->assertSame('001/UN14.KUI/LOA/X/2026', Numbering::next(NumberType::Loa));
-        $this->assertSame('002/UN14.KUI/LOA/X/2026', Numbering::next(NumberType::Loa));
+        $this->assertSame('001/UN14.KUI/KW/X/2026', Numbering::next(NumberType::Receipt));
+        $this->assertSame('002/UN14.KUI/KW/X/2026', Numbering::next(NumberType::Receipt));
 
         $this->travelTo(now()->setDate(2026, 11, 1));
-        $this->assertSame('001/UN14.KUI/LOA/XI/2026', Numbering::next(NumberType::Loa), 'monthly reset');
+        $this->assertSame('001/UN14.KUI/KW/XI/2026', Numbering::next(NumberType::Receipt), 'monthly reset');
 
         // Jenis lain punya penghitung sendiri dan susunan bawaan
         $this->assertSame('SP-26-0001', Numbering::next(NumberType::Application));
@@ -87,32 +86,34 @@ class NumberingTest extends WorkflowTestCase
     {
         $this->seed(NumberFormatSeeder::class);
 
-        $loa = NumberFormat::for(NumberType::Loa);
+        $loa = NumberFormat::for(NumberType::Receipt);
         $this->assertTrue($loa->exists);
         $this->assertSame(NumberSeparator::Slash, $loa->separator);
         $this->assertSame(['text', 'text', 'year', 'sequence'], array_column($loa->segments, 'type'));
-        $this->assertSame('LOA/SIPMA/2026/0001', Numbering::preview(NumberType::Loa));
-        $this->assertSame('SP-26-0001', Numbering::preview(NumberType::Application));
-        $this->assertSame('MOU/SIPMA/2026/0001', Numbering::preview(NumberType::Mou));
         $this->assertSame('KW/SIPMA/2026/0001', Numbering::preview(NumberType::Receipt));
+        $this->assertSame('SP-26-0001', Numbering::preview(NumberType::Application));
+        $this->assertSame('KTMA-2026-0001', Numbering::preview(NumberType::StudentCard));
+
+        // Hanya dokumen yang lahir di SIPMA; nomor MOU & LOA diketik dari surat resmi universitas
+        $this->assertSame(['application', 'receipt', 'student_card'], NumberFormat::query()->orderBy('type')->pluck('type')->map->value->all());
 
         // Menjalankan ulang seeder tidak menimpa susunan yang sudah diubah
         $loa->update(['separator' => NumberSeparator::Dot]);
         $this->seed(NumberFormatSeeder::class);
-        $this->assertSame('LOA.SIPMA.2026.0001', Numbering::preview(NumberType::Loa));
+        $this->assertSame('KW.SIPMA.2026.0001', Numbering::preview(NumberType::Receipt));
     }
 
     public function test_preview_does_not_consume_a_number_and_existing_numbers_are_skipped(): void
     {
-        $this->assertSame('LOA/SIPMA/2026/0001', Numbering::preview(NumberType::Loa));
-        $this->assertSame('LOA/SIPMA/2026/0001', Numbering::preview(NumberType::Loa));
+        $this->assertSame('KW/SIPMA/2026/0001', Numbering::preview(NumberType::Receipt));
+        $this->assertSame('KW/SIPMA/2026/0001', Numbering::preview(NumberType::Receipt));
 
         // Nomor yang sudah terbit (mis. data lama) tidak pernah diberikan lagi
-        $student = $this->student(status: StudentStatus::Approved);
-        $student->loa()->create(['loa_number' => 'LOA/SIPMA/2026/0001', 'file_path' => 'x.pdf']);
+        $student = $this->paid($this->student(status: StudentStatus::Approved));
+        $student->payment->update(['receipt_number' => 'KW/SIPMA/2026/0001']);
 
-        $this->assertSame('LOA/SIPMA/2026/0002', Numbering::preview(NumberType::Loa), 'preview skips it too');
-        $this->assertSame('LOA/SIPMA/2026/0002', Numbering::next(NumberType::Loa));
+        $this->assertSame('KW/SIPMA/2026/0002', Numbering::preview(NumberType::Receipt), 'preview skips it too');
+        $this->assertSame('KW/SIPMA/2026/0002', Numbering::next(NumberType::Receipt));
     }
 
     public function test_each_number_is_issued_at_its_moment(): void
@@ -136,17 +137,22 @@ class NumberingTest extends WorkflowTestCase
 
         // Kwitansi: saat pembayaran diverifikasi
         $student->update(['status' => StudentStatus::Approved]);
-        $payment = $workflow->submitPayment($student->fresh(), PaymentType::AdmissionFee, $this->pdf());
+        $payment = $workflow->submitPayment($student->fresh(), $this->pdf());
         $this->assertNull($payment->receipt_number);
         $workflow->verifyPayment($payment);
         $this->assertSame('KW/SIPMA/2026/0001', $payment->fresh()->receipt_number);
 
-        // MOU: saat disetujui, bukan saat ditolak
+        // MOU & LOA: nomor surat resmi universitas yang diketik staf, bukan dari Penomoran
         $mouFlow = app(MouWorkflow::class);
         $rejected = $mouFlow->reject($mouFlow->submit($this->agent(), $this->pdf()), 'Unsigned');
         $this->assertNull($rejected->mou_number);
-        $approved = $mouFlow->approve($mouFlow->submit($this->agent(), $this->pdf()), [$this->program()->id]);
-        $this->assertSame('MOU/SIPMA/2026/0001', $approved->mou_number);
+        $approved = $mouFlow->approve($mouFlow->submit($this->agent(), $this->pdf()), [$this->program()->id], ' 25/UN14/HK.07.01/2026 ');
+        $this->assertSame('25/UN14/HK.07.01/2026', $approved->mou_number);
+
+        $loa = $workflow->issueLoa($student->fresh(), $this->pdf(), 'B/6314/UN14.I/TM.00.09/2026');
+        $this->assertSame('B/6314/UN14.I/TM.00.09/2026', $loa->loa_number);
+        $this->assertDatabaseMissing('number_sequences', ['type' => 'mou']);
+        $this->assertDatabaseMissing('number_sequences', ['type' => 'loa']);
     }
 
     public function test_each_number_type_explains_what_it_is_for(): void
@@ -175,14 +181,14 @@ class NumberingTest extends WorkflowTestCase
         $facultyAdmin = User::factory()->create(['role' => UserRole::Admin, 'faculty_id' => $faculty->id]);
 
         $this->actingAs($facultyAdmin)->get(NumberingSettings::getUrl())->assertForbidden();
-        $this->actingAs($this->superAdmin())->get(NumberingSettings::getUrl(['type' => 'loa']))->assertOk()->assertSee('LOA/SIPMA/2026/0001');
+        $this->actingAs($this->superAdmin())->get(NumberingSettings::getUrl(['type' => 'receipt']))->assertOk()->assertSee('KW/SIPMA/2026/0001');
 
         Livewire::actingAs($this->superAdmin())
             ->test(NumberingSettings::class)
-            ->call('selectType', 'loa')
-            ->set('formats.loa', ['separator' => 'dot', 'segments' => [
+            ->call('selectType', 'receipt')
+            ->set('formats.receipt', ['separator' => 'dot', 'segments' => [
                 ['type' => 'text', 'value' => ' UN14 '],
-                ['type' => 'text', 'value' => 'LOA'],
+                ['type' => 'text', 'value' => 'KW'],
                 ['type' => 'month', 'style' => 'roman'],
                 ['type' => 'sequence', 'length' => '3', 'reset' => 'yearly', 'starts_at' => '1', 'value' => 'leftover'],
             ]])
@@ -190,10 +196,10 @@ class NumberingTest extends WorkflowTestCase
             ->assertHasNoErrors()
             ->assertNotified();
 
-        $loa = NumberFormat::for(NumberType::Loa);
+        $loa = NumberFormat::for(NumberType::Receipt);
         $this->assertSame(NumberSeparator::Dot, $loa->separator);
         $this->assertSame(['type' => 'sequence', 'length' => 3, 'reset' => 'yearly', 'starts_at' => 1], $loa->segments[3], 'only the fields of its type are kept');
-        $this->assertSame('UN14.LOA.X.001', Numbering::preview(NumberType::Loa));
+        $this->assertSame('UN14.KW.X.001', Numbering::preview(NumberType::Receipt));
         $this->assertDatabaseCount('number_formats', 1);
     }
 
@@ -201,41 +207,41 @@ class NumberingTest extends WorkflowTestCase
     {
         $page = Livewire::actingAs($this->superAdmin())
             ->test(NumberingSettings::class)
-            ->call('selectType', 'loa')
+            ->call('selectType', 'receipt')
             ->call('setSeparator', 'dash')
             ->call('addSegment', 'month')
             ->call('moveSegment', 4, -1)
             ->call('addSegment', 'sequence'); // ditolak: sudah ada nomor urut
 
-        $this->assertSame(['text', 'text', 'year', 'month', 'sequence'], array_column($page->get('formats.loa.segments'), 'type'));
-        $this->assertTrue($page->instance()->isDirty('loa'));
-        $this->assertSame('LOA-SIPMA-2026-10-0001', $page->instance()->previewNumber('loa'));
+        $this->assertSame(['text', 'text', 'year', 'month', 'sequence'], array_column($page->get('formats.receipt.segments'), 'type'));
+        $this->assertTrue($page->instance()->isDirty('receipt'));
+        $this->assertSame('KW-SIPMA-2026-10-0001', $page->instance()->previewNumber('receipt'));
 
-        // Pindah jenis lalu kembali: perubahan LOA tetap ada
-        $page->call('selectType', 'mou')->call('removeSegment', 1)->call('selectType', 'loa');
-        $this->assertSame('dash', $page->get('formats.loa.separator'));
+        // Pindah jenis lalu kembali: perubahan kwitansi tetap ada
+        $page->call('selectType', 'student_card')->call('removeSegment', 1)->call('selectType', 'receipt');
+        $this->assertSame('dash', $page->get('formats.receipt.separator'));
 
         $page->call('save')->assertHasNoErrors();
-        $this->assertSame('LOA-SIPMA-2026-10-0001', Numbering::preview(NumberType::Loa));
-        $this->assertSame('MOU/SIPMA/2026/0001', Numbering::preview(NumberType::Mou), 'MOU was edited but not saved');
-        $this->assertTrue($page->instance()->isDirty('mou'));
-        $this->assertFalse($page->instance()->isDirty('loa'));
+        $this->assertSame('KW-SIPMA-2026-10-0001', Numbering::preview(NumberType::Receipt));
+        $this->assertSame('KTMA-2026-0001', Numbering::preview(NumberType::StudentCard), 'student card was edited but not saved');
+        $this->assertTrue($page->instance()->isDirty('student_card'));
+        $this->assertFalse($page->instance()->isDirty('receipt'));
 
         // Kembalikan ke bawaan
         $page->call('resetToDefault');
-        $this->assertSame('LOA/SIPMA/2026/0001', $page->instance()->previewNumber('loa'));
+        $this->assertSame('KW/SIPMA/2026/0001', $page->instance()->previewNumber('receipt'));
     }
 
     public function test_saving_asks_for_confirmation_only_when_the_format_is_valid(): void
     {
         $page = Livewire::actingAs($this->superAdmin())
             ->test(NumberingSettings::class)
-            ->call('selectType', 'loa');
+            ->call('selectType', 'receipt');
 
         // Tidak valid: galat langsung tampil, konfirmasi tidak dibuka
         $page->call('removeSegment', 3)
             ->call('confirmSave')
-            ->assertHasErrors(['formats.loa.segments'])
+            ->assertHasErrors(['formats.receipt.segments'])
             ->assertActionNotMounted('save');
 
         // Valid: konfirmasi menampilkan nomor lama → baru; baru tersimpan setelah disetujui
@@ -244,30 +250,30 @@ class NumberingTest extends WorkflowTestCase
             ->call('confirmSave')
             ->assertHasNoErrors()
             ->assertActionMounted('save')
-            ->assertSee('LOA/SIPMA/2026/0001')
-            ->assertSee('LOA.SIPMA.2026.0001');
+            ->assertSee('KW/SIPMA/2026/0001')
+            ->assertSee('KW.SIPMA.2026.0001');
         $this->assertDatabaseCount('number_formats', 0);
 
         $page->callMountedAction()->assertNotified();
-        $this->assertSame('LOA.SIPMA.2026.0001', Numbering::preview(NumberType::Loa));
+        $this->assertSame('KW.SIPMA.2026.0001', Numbering::preview(NumberType::Receipt));
     }
 
     public function test_a_number_needs_exactly_one_sequence_and_filled_text(): void
     {
-        $page = Livewire::actingAs($this->superAdmin())->test(NumberingSettings::class)->call('selectType', 'loa');
+        $page = Livewire::actingAs($this->superAdmin())->test(NumberingSettings::class)->call('selectType', 'receipt');
 
-        $page->set('formats.loa.segments', [['type' => 'text', 'value' => 'LOA'], ['type' => 'year', 'digits' => 4]])
+        $page->set('formats.receipt.segments', [['type' => 'text', 'value' => 'KW'], ['type' => 'year', 'digits' => 4]])
             ->call('save')
-            ->assertHasErrors(['formats.loa.segments']);
+            ->assertHasErrors(['formats.receipt.segments']);
 
         $sequence = ['type' => 'sequence', 'length' => 4, 'reset' => 'yearly', 'starts_at' => 1];
-        $page->set('formats.loa.segments', [$sequence, ['type' => 'text', 'value' => 'LOA'], $sequence])
+        $page->set('formats.receipt.segments', [$sequence, ['type' => 'text', 'value' => 'KW'], $sequence])
             ->call('save')
-            ->assertHasErrors(['formats.loa.segments']);
+            ->assertHasErrors(['formats.receipt.segments']);
 
-        $page->set('formats.loa.segments', [['type' => 'text', 'value' => ''], $sequence])
+        $page->set('formats.receipt.segments', [['type' => 'text', 'value' => ''], $sequence])
             ->call('save')
-            ->assertHasErrors(['formats.loa.segments.0.value']);
+            ->assertHasErrors(['formats.receipt.segments.0.value']);
 
         $this->assertDatabaseCount('number_formats', 0);
     }

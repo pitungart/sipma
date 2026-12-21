@@ -9,10 +9,11 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Pembuat nomor dinamis untuk semua jenis nomor (LOA, pendaftaran, MOU, kwitansi).
+ * Pembuat nomor dinamis untuk dokumen yang lahir di SIPMA (pendaftaran, kwitansi, KTM). Nomor
+ * MOU dan LOA bukan dari sini: keduanya nomor surat resmi universitas yang diketik staf.
  *
  * Nomor = atribut berurutan (teks tetap, nomor urut, tahun, bulan) yang digabung satu pemisah,
- * mis. [LOA][SIPMA][Tahun 4 digit][Nomor urut 4 digit] + "/" → LOA/SIPMA/2026/0009.
+ * mis. [KW][SIPMA][Tahun 4 digit][Nomor urut 4 digit] + "/" → KW/SIPMA/2026/0009.
  * Penghitung disimpan per jenis per periode (tahun / bulan / sepanjang waktu, dari atribut
  * nomor urut) dan dikunci saat diambil sehingga dua penerbitan bersamaan tidak mendapat nomor
  * yang sama. Mengubah susunan hanya memengaruhi nomor berikutnya.

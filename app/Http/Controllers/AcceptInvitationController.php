@@ -25,7 +25,7 @@ class AcceptInvitationController extends Controller
         $panel = Filament::getPanel('app');
 
         // Kedaluwarsa atau diubah: mahasiswa meminta tautan baru lewat "Lupa password"
-        if (! $request->hasValidSignature()) {
+        if (! $request->hasValidRelativeSignature()) {
             return redirect($panel->getRequestPasswordResetUrl());
         }
 

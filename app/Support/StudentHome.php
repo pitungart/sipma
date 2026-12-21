@@ -2,11 +2,9 @@
 
 namespace App\Support;
 
-use App\Enums\PaymentStatus;
 use App\Enums\StudentStatus;
 use App\Models\Student;
 use App\Workflow\SubmissionChecklist;
-use Illuminate\Support\Collection;
 
 /**
  * Isi dasbor mahasiswa mandiri (/app): tahap sekarang dan kartu "langkah berikutnya"
@@ -34,8 +32,8 @@ final class StudentHome
 
     public const COMPLETED = 'completed';
 
-    /** @var Collection<int, array<string, mixed>>|null */
-    private ?Collection $fees = null;
+    /** @var array<string, mixed>|null */
+    private ?array $bill = null;
 
     public function __construct(public readonly ?Student $application) {}
 
@@ -50,7 +48,7 @@ final class StudentHome
             $student->status === StudentStatus::Completed => self::COMPLETED,
             $student->status === StudentStatus::Revision => self::REVISION,
             $student->status === StudentStatus::Draft => $this->checklist()->isComplete() ? self::SUBMIT : self::COMPLETE,
-            $student->status === StudentStatus::Approved => $this->unpaid()->isNotEmpty() ? self::PAY : self::PAYMENT_REVIEW,
+            $student->status === StudentStatus::Approved => $this->unpaid() ? self::PAY : self::PAYMENT_REVIEW,
             default => self::WAITING, // diajukan / sedang diverifikasi
         };
     }
@@ -69,7 +67,7 @@ final class StudentHome
                 self::REVISION => filled($this->application->revision_note)
                     ? $this->application->revision_note
                     : __('student.home.stages.revision.body'),
-                self::PAY => __('student.home.stages.pay.body', ['fees' => $this->unpaid()->pluck('label')->implode(', ')]),
+                self::PAY => __('student.home.stages.pay.body', ['fees' => $this->bill()['total']]),
                 default => __("student.home.stages.{$stage}.body", ['count' => $missing]),
             },
             'tone' => match ($stage) {
@@ -101,20 +99,18 @@ final class StudentHome
     }
 
     /**
-     * Biaya yang belum ada buktinya atau buktinya ditolak.
-     *
-     * @return Collection<int, array<string, mixed>>
+     * Pembayaran program belum ada buktinya atau buktinya ditolak.
      */
-    public function unpaid(): Collection
+    public function unpaid(): bool
     {
-        return $this->fees()->filter(fn (array $fee): bool => in_array($fee['status'], [null, PaymentStatus::Rejected], true))->values();
+        return $this->application !== null && $this->bill()['open'];
     }
 
     /**
-     * @return Collection<int, array<string, mixed>>
+     * @return array<string, mixed>
      */
-    private function fees(): Collection
+    private function bill(): array
     {
-        return $this->fees ??= $this->application ? ApplicantDetails::fees($this->application) : new Collection;
+        return $this->bill ??= ApplicantDetails::bill($this->application);
     }
 }

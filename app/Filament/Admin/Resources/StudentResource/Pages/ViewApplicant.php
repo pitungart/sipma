@@ -2,9 +2,10 @@
 
 namespace App\Filament\Admin\Resources\StudentResource\Pages;
 
+use App\Enums\AccountProvision;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
-use App\Enums\NumberType;
+use App\Enums\PaymentStatus;
 use App\Enums\StudentStatus;
 use App\Filament\Admin\Resources\AcademicStudentResource;
 use App\Filament\Admin\Resources\StudentResource;
@@ -16,10 +17,11 @@ use App\Models\Payment;
 use App\Models\Student;
 use App\Support\ActivityDescriber;
 use App\Support\ApplicantDetails;
+use App\Support\ApplicantDocumentArchive;
 use App\Support\FileTemplates;
-use App\Support\Numbering;
 use App\Support\Rupiah;
 use App\Support\UploadLimits;
+use App\Workflow\OfficialNumber;
 use App\Workflow\StudentWorkflow;
 use App\Workflow\WorkflowException;
 use Closure;
@@ -33,6 +35,7 @@ use Filament\Support\Enums\MaxWidth;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Js;
 
 /**
  * Detail pendaftar (halaman penuh): garis waktu + tab Profil · Dokumen · Pembayaran · Riwayat.
@@ -121,10 +124,33 @@ class ViewApplicant extends ViewRecord
                 ->visible($visibleWhen(StudentStatus::Draft, StudentStatus::Revision))
                 ->requiresConfirmation()
                 ->modalHeading(__('admin.applicant.submit_heading', ['name' => $this->record->full_name]))
-                ->modalDescription(__('admin.applicant.submit_description'))
+                ->modalDescription(fn (): string => $this->record->user_id === null && $this->record->agent_id === null
+                    ? __('admin.applicant.submit_description').' '.__('admin.applicant.submit_invite', ['email' => $this->record->email ?: '—'])
+                    : __('admin.applicant.submit_description'))
                 ->modalIcon('lucide-send')
                 ->modalSubmitActionLabel(__('admin.applicant.actions.submit'))
-                ->action(fn () => $this->run(fn (StudentWorkflow $w) => $w->submit($this->record), 'submitted')),
+                // Pendaftar yang didaftarkan KUI langsung diundang ke portal (keputusan 30 November 2026)
+                ->action(fn () => $this->run(function (StudentWorkflow $w): ?AccountProvision {
+                    $w->submit($this->record);
+
+                    return $w->inviteApplicant($this->record);
+                }, 'submitted')),
+
+            // Pendaftar KUI yang diajukan sebelum undangan otomatis ada, atau yang emailnya baru dibetulkan
+            Action::make('inviteApplicant')
+                ->label(__('admin.applicant.actions.invite'))
+                ->icon('lucide-mail-plus')
+                ->color('gray')
+                ->visible(fn (): bool => $this->canVerify()
+                    && $this->record->user_id === null
+                    && $this->record->agent_id === null
+                    && ! $this->record->status->isEditable())
+                ->requiresConfirmation()
+                ->modalHeading(__('admin.applicant.invite_heading', ['name' => $this->record->full_name]))
+                ->modalDescription(fn (): string => __('admin.applicant.invite_description', ['email' => $this->record->email ?: '—']))
+                ->modalIcon('lucide-mail-plus')
+                ->modalSubmitActionLabel(__('admin.applicant.actions.invite_submit'))
+                ->action(fn () => $this->run(fn (StudentWorkflow $w): ?AccountProvision => $w->inviteApplicant($this->record), 'invited')),
 
             Action::make('startReview')
                 ->label(__('admin.applicant.actions.start_review'))
@@ -168,10 +194,8 @@ class ViewApplicant extends ViewRecord
                 ->label(__('admin.applicant.actions.issue_loa'))
                 ->icon('lucide-file-up')
                 ->visible($visibleWhen(StudentStatus::Approved))
-                ->disabled(fn (): bool => $this->outstanding()->isNotEmpty())
-                ->tooltip(fn (): ?string => $this->outstanding()->isNotEmpty()
-                    ? __('workflow.errors.payments_outstanding', ['types' => $this->outstanding()->map->getLabel()->implode(', ')])
-                    : null)
+                ->disabled(fn (): bool => ! $this->isPaid())
+                ->tooltip(fn (): ?string => $this->isPaid() ? null : __('workflow.errors.payments_outstanding'))
                 ->modalHeading(__('admin.applicant.actions.issue_loa'))
                 ->modalDescription(__('admin.applicant.loa_modal', ['name' => $this->record->full_name]))
                 ->modalIcon('lucide-file-up')
@@ -184,17 +208,18 @@ class ViewApplicant extends ViewRecord
                         ->maxSize(5120)
                         ->storeFiles(false) // diteruskan ke StudentWorkflow yang menyimpannya di disk privat
                         ->required(),
+                    // Nomor surat dinas universitas (ditandatangani WR4), bukan dibuat SIPMA
                     TextInput::make('loa_number')
                         ->label(__('admin.applicant.fields.loa_number'))
-                        ->placeholder(fn (): string => $this->record->loa?->loa_number ?? Numbering::preview(NumberType::Loa))
-                        ->helperText(fn (): string => $this->record->loa?->loa_number
-                            ? __('admin.applicant.loa_number_keep', ['number' => $this->record->loa->loa_number])
-                            : __('admin.applicant.loa_number_hint'))
-                        ->maxLength(100)
-                        ->unique('loas', 'loa_number', ignorable: fn () => $this->record->loa),
+                        ->placeholder('B/xxxx/UN14.I/TM.00.09/YYYY')
+                        ->helperText(__('admin.applicant.loa_number_hint'))
+                        ->default(fn (): ?string => $this->record->loa?->loa_number)
+                        ->maxLength(OfficialNumber::MAX_LENGTH)
+                        ->unique('loas', 'loa_number', ignorable: fn () => $this->record->loa)
+                        ->required(),
                 ])
                 ->action(fn (array $data) => $this->run(
-                    fn (StudentWorkflow $w) => $w->issueLoa($this->record, $data['file'], $data['loa_number'] ?: null),
+                    fn (StudentWorkflow $w) => $w->issueLoa($this->record, $data['file'], $data['loa_number']),
                     'loa_issued',
                 )),
         ];
@@ -245,8 +270,40 @@ class ViewApplicant extends ViewRecord
      */
     public function downloadTemplateAction(): Action
     {
-        // Ikon saja: baris dokumen admin sudah memuat tombol pratinjau dan review
-        return TemplateDownload::action()->iconButton();
+        // Tombol berlabel (ikon + "Unduh template"), abu-abu agar tidak bersaing dengan "Unggah"
+        return TemplateDownload::action();
+    }
+
+    /**
+     * Semua berkas pendaftar ini (dokumen, bukti bayar, LOA) dalam satu ZIP. Unduhannya lewat
+     * tautan sekali pakai agar berkas besar tidak melewati Livewire.
+     */
+    public function downloadDocumentsAction(): Action
+    {
+        return Action::make('downloadDocuments')
+            ->label(__('admin.applicant.archive.download'))
+            ->icon('lucide-folder-down')
+            ->color('gray')
+            ->tooltip(__('admin.applicant.archive.download_tip'))
+            ->visible(fn (): bool => $this->canVerify() && $this->archiveEntries() !== [])
+            ->action(function (): void {
+                abort_unless($this->canVerify(), 403);
+
+                $this->js('window.location.href = '.Js::from(ApplicantDocumentArchive::prepare(
+                    [$this->record->getKey()],
+                    folders: false,
+                    filename: ApplicantDocumentArchive::studentFilename($this->record),
+                )));
+            });
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function archiveEntries(): array
+    {
+        // Dimuat ulang: setelah unggah/verifikasi di permintaan yang sama, relasi lama sudah basi
+        return ApplicantDocumentArchive::entries($this->record->load(['documents', 'payment', 'loa']));
     }
 
     public function previewDocumentAction(): Action
@@ -310,12 +367,52 @@ class ViewApplicant extends ViewRecord
 
     // ── Aksi pembayaran (tab Pembayaran) ─────────────────────────────────────
 
+    /**
+     * KUI mengunggah bukti bayar atas nama pendaftar (keputusan 30 November 2026), mis. bukti
+     * dikirim lewat email/WA atau pendaftar didaftarkan KUI. Bukti masuk "Menunggu verifikasi".
+     */
+    public function uploadPaymentAction(): Action
+    {
+        $hasProof = fn (): bool => (bool) $this->record->payment?->hasProof();
+
+        return FormModal::apply(Action::make('uploadPayment'))
+            ->label(fn (): string => $hasProof() ? __('agent.students.payments.replace') : __('agent.students.payments.upload'))
+            ->icon(fn (): string => $hasProof() ? 'lucide-refresh-cw' : 'lucide-upload')
+            ->color('primary')
+            ->size('sm')
+            ->tooltip(__('admin.payment.upload_tooltip'))
+            // Selama tagihan belum lunas; disembunyikan = tidak bisa dipanggil lewat Livewire
+            ->visible(fn (): bool => $this->canVerify()
+                && $this->record->status === StudentStatus::Approved
+                && $this->record->payment?->status !== PaymentStatus::Verified)
+            ->modalHeading(fn (): string => __('agent.students.payments.upload').' · '.$this->record->full_name)
+            ->modalDescription(fn (): string => __('admin.payment.upload_description', [
+                'total' => ApplicantDetails::bill($this->record)['total'],
+                'max' => UploadLimits::label(UploadLimits::paymentProof()),
+            ]))
+            ->modalIcon('lucide-receipt')
+            ->modalWidth(MaxWidth::Large)
+            ->modalSubmitActionLabel(__('agent.students.payments.send'))
+            ->form([
+                FileUpload::make('file')
+                    ->label(__('agent.students.payments.proof'))
+                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png'])
+                    ->maxSize(fn (): int => UploadLimits::paymentProof())
+                    ->storeFiles(false) // StudentWorkflow menyimpannya di disk privat
+                    ->required(),
+            ])
+            ->action(fn (array $data) => $this->run(
+                fn (StudentWorkflow $w) => $w->submitPayment($this->record, $data['file']),
+                'payment_uploaded',
+            ));
+    }
+
     public function previewPaymentAction(): Action
     {
         return FilePreview::action('previewPayment', fn (array $arguments): array => [
             'url' => route('files.payment', $this->payment($arguments)),
             'image' => ! str_ends_with((string) $this->payment($arguments)->proof_file, '.pdf'),
-            'title' => $this->payment($arguments)->type->getLabel(),
+            'title' => __('admin.payment.bill_title'),
         ]);
     }
 
@@ -329,8 +426,8 @@ class ViewApplicant extends ViewRecord
             ->requiresConfirmation()
             ->modalHeading(__('admin.payment.verify_heading'))
             ->modalDescription(fn (array $arguments): string => __('admin.payment.verify_description', [
-                'type' => $this->payment($arguments)->type->getLabel(),
                 'amount' => Rupiah::format($this->payment($arguments)->amount),
+                'items' => $this->payment($arguments)->breakdown(),
             ]))
             ->modalIcon('lucide-check')
             ->modalIconColor('success')
@@ -369,12 +466,13 @@ class ViewApplicant extends ViewRecord
 
         return [
             'canVerify' => $this->canVerify(),
+            'archiveFiles' => $this->canVerify() ? count($this->archiveEntries()) : 0,
             'canReview' => $this->canVerify() && $student->status === StudentStatus::InReview,
             'canUpload' => $this->canVerify() && $student->status->isEditable(),
             'profile' => ApplicantDetails::profile($student, withEnrollment: true),
             'documents' => ApplicantDetails::documents($student),
             'templates' => FileTemplates::uploaded(),
-            'fees' => ApplicantDetails::fees($student),
+            'bill' => ApplicantDetails::bill($student),
             'paymentsOpen' => $student->status === StudentStatus::Approved || $student->status->isAccepted(),
             'paymentSetupProblem' => $this->canVerify() && $student->status === StudentStatus::InReview ? $this->paymentSetupMessage() : null,
             'history' => ActivityDescriber::forStudent($student),
@@ -411,9 +509,9 @@ class ViewApplicant extends ViewRecord
         return collect(DocumentType::required())->reject(fn (DocumentType $t): bool => $approved->contains($t->value))->values();
     }
 
-    private function outstanding(): Collection
+    private function isPaid(): bool
     {
-        return app(StudentWorkflow::class)->outstandingPayments($this->record);
+        return app(StudentWorkflow::class)->isPaid($this->record);
     }
 
     // ── Pembantu ─────────────────────────────────────────────────────────────
@@ -426,7 +524,7 @@ class ViewApplicant extends ViewRecord
         abort_unless($this->canVerify(), 403);
 
         try {
-            app()->call($step);
+            $result = app()->call($step);
         } catch (WorkflowException $e) {
             Notification::make()
                 ->danger()
@@ -441,7 +539,16 @@ class ViewApplicant extends ViewRecord
 
         $this->record->refresh();
 
-        Notification::make()->success()->title(__("admin.applicant.done.{$successKey}"))->send();
+        $notification = Notification::make()->title(__("admin.applicant.done.{$successKey}"));
+
+        // Undangan portal: berhasil (akun dibuat / dihubungkan) atau kenapa belum bisa
+        if ($result instanceof AccountProvision) {
+            $notification->body($result->getLabel())->status($result->hasAccount() ? 'success' : 'warning')->persistent(! $result->hasAccount());
+        } else {
+            $notification->success();
+        }
+
+        $notification->send();
     }
 
     /**
@@ -459,6 +566,6 @@ class ViewApplicant extends ViewRecord
     {
         abort_unless($this->canVerify(), 403);
 
-        return $this->record->payments()->findOrFail($arguments['payment'] ?? null);
+        return $this->record->payment()->whereKey($arguments['payment'] ?? null)->firstOrFail();
     }
 }

@@ -17,7 +17,7 @@ class PaymentRejected extends SipmaNotification
 
     protected function body(): string
     {
-        return __('workflow.notifications.payment_rejected.body', ['name' => $this->payment->student->full_name, 'type' => $this->payment->type->getLabel(), 'note' => $this->payment->rejection_note]);
+        return __('workflow.notifications.payment_rejected.body', ['name' => $this->payment->student->full_name, 'note' => $this->payment->rejection_note]);
     }
 
     protected function icon(): string

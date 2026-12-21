@@ -193,7 +193,7 @@ class AcademicTransitionTest extends WorkflowTestCase
         $agent = $this->agent();
         $mou = app(MouWorkflow::class)->submit($agent, $this->pdf());
         $this->actingAs($this->superAdmin());
-        app(MouWorkflow::class)->approve($mou, [$this->program()->id]);
+        app(MouWorkflow::class)->approve($mou, [$this->program()->id], '4/UN14/HK.07.01/2026');
 
         return $agent->fresh();
     }

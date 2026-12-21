@@ -55,14 +55,18 @@ class FoundationTest extends WorkflowTestCase
         $second = $workflow->submit($agent->fresh(), $this->pdf());
         $program = $this->program();
 
-        // Program wajib dipilih; hanya program itu yang terbuka untuk agen
-        try {
-            $workflow->approve($second, []);
-            $this->fail('MOU approved without programs.');
-        } catch (WorkflowException) {
+        // Program dan nomor MOU (nomor surat resmi universitas) wajib; hanya program itu yang terbuka untuk agen
+        foreach ([[[], '25/UN14/HK.07.01/2026'], [[$program->id], '  ']] as [$programs, $number]) {
+            try {
+                $workflow->approve($second, $programs, $number);
+                $this->fail('MOU approved without programs or number.');
+            } catch (WorkflowException) {
+                $this->assertSame(MouStatus::Pending, $second->fresh()->status);
+            }
         }
 
-        $workflow->approve($second, [$program->id]);
+        $workflow->approve($second, [$program->id], '25/UN14/HK.07.01/2026');
+        $this->assertSame('25/UN14/HK.07.01/2026', $second->fresh()->mou_number);
         $this->assertSame([$program->id], $agent->fresh()->allowedPrograms()->pluck('id')->all());
 
         $this->assertSame(MouStatus::Approved, $second->fresh()->status);
@@ -92,7 +96,7 @@ class FoundationTest extends WorkflowTestCase
         $owner = $this->studentUser();
         $student = $this->paid($this->student(owner: $owner, status: StudentStatus::Approved));
         $this->actingAs($admin = $this->superAdmin());
-        $loa = app(StudentWorkflow::class)->issueLoa($student, $this->pdf());
+        $loa = app(StudentWorkflow::class)->issueLoa($student, $this->pdf(), 'B/6314/UN14.I/TM.00.09/2026');
 
         $this->get(route('files.loa', $loa))->assertOk();
         $this->assertNull($loa->fresh()->downloaded_at, 'staff downloads are not recorded');
@@ -162,7 +166,8 @@ class FoundationTest extends WorkflowTestCase
 
         $workflow = app(StudentWorkflow::class);
         $this->assertSame('500000.00', $workflow->feeFor($partial, PaymentType::AdmissionFee));
-        $this->assertCount(2, $workflow->outstandingPayments($partial), 'LOA stays blocked until every fee is verified');
+        $this->assertSame('5000000.00', $workflow->totalFee($partial));
+        $this->assertFalse($workflow->isPaid($partial), 'LOA stays blocked until the payment is verified');
     }
 
     public function test_demo_seeder_builds_every_status_with_files(): void
@@ -182,9 +187,10 @@ class FoundationTest extends WorkflowTestCase
         $workflow = app(StudentWorkflow::class);
         $this->assertSame(0, Program::query()->where('admission_fee', '<=', 0)->orWhere('tuition_fee', '<=', 0)->count());
         foreach (Student::query()->whereIn('status', StudentStatus::acceptedStatuses())->get() as $student) {
-            $this->assertTrue($workflow->outstandingPayments($student)->isEmpty());
+            $this->assertTrue($workflow->isPaid($student));
         }
         $this->assertSame(0, Payment::query()->where('amount', '<=', 0)->count());
+        $this->assertSame(Payment::query()->count(), Payment::query()->distinct()->count('student_id'), 'one transaction per applicant');
 
         // Dijalankan ulang tidak menggandakan data
         $count = Student::query()->count();

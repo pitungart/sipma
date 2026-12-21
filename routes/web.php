@@ -35,6 +35,7 @@ Route::middleware('auth')->prefix('files')->name('files.')->group(function (): v
     Route::get('/loas/{loa}', [PrivateFileController::class, 'loa'])->name('loa');
     Route::get('/student-cards/{card}', [PrivateFileController::class, 'studentCard'])->name('student-card');
     Route::get('/students/{student}/photo', [PrivateFileController::class, 'studentPhoto'])->name('student-photo');
+    Route::get('/applicant-documents/{token}', [PrivateFileController::class, 'applicantDocuments'])->name('applicant-documents');
     Route::get('/student-card-archives/{token}', [PrivateFileController::class, 'studentCardArchive'])->name('student-card-archive');
     Route::get('/teaching-decrees/{decree}', [PrivateFileController::class, 'teachingDecree'])->withTrashed()->name('teaching-decree');
     Route::get('/templates/{name}', [PrivateFileController::class, 'template'])->name('template');

@@ -4756,6 +4756,47 @@ select.fi-select-input:has(option[value='']:checked) {
     user-select: all;
 }
 
+/* Rincian tagihan program (satu transaksi): biaya pendaftaran + biaya kuliah, lalu total */
+.sipma-bill-items {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 380px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background-color: var(--sp-subtle);
+    font-size: 12.5px;
+}
+
+.sipma-bill-items > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.sipma-bill-items dt {
+    color: var(--sp-muted);
+}
+
+.sipma-bill-items dd {
+    font-variant-numeric: tabular-nums;
+    color: var(--sp-text);
+    white-space: nowrap;
+}
+
+.sipma-bill-items > .is-total {
+    margin-top: 2px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--sp-border-2);
+}
+
+.sipma-bill-items > .is-total dt,
+.sipma-bill-items > .is-total dd {
+    font-weight: 700;
+    color: var(--sp-heading);
+}
+
 /* Titik "perlu tindakan" di tab */
 .sipma-master-tab-dot {
     width: 7px;
@@ -5293,7 +5334,9 @@ select.fi-select-input:has(option[value='']:checked) {
     }
 }
 
-/* Sistem → Unggahan berkas: satu baris per berkas (nama + keterangan | pilihan ukuran | Custom) */
+/* Sistem → Unggahan berkas: tabel ringkas, satu baris per berkas
+   (dokumen | status | jenis berkas | ukuran | template), judul kolom sekali di atas.
+   Ritme jarak: baris 16px atas-bawah, antar kolom 16px, di dalam sel 8px (teks–teks 2px). */
 .fi-fo-component-ctn:has(> div > .sipma-limit-row) {
     row-gap: 0;
 }
@@ -5303,26 +5346,34 @@ select.fi-select-input:has(option[value='']:checked) {
 }
 
 .sipma-limit-row {
-    padding-block: 14px;
-}
-
-.fi-fo-component-ctn > div:first-child > .sipma-limit-row {
-    padding-top: 0;
+    padding-block: 16px;
 }
 
 .fi-fo-component-ctn > div:last-child > .sipma-limit-row {
     padding-bottom: 0;
 }
 
-/* Rata atas: keterangan "= 1,5 MB" di bawah isian Custom tidak menggeser pilihan ukuran */
 .sipma-limit-row > .fi-fo-component-ctn {
-    align-items: start;
-    gap: 10px 16px;
+    align-items: center;
+    gap: 12px 16px;
+}
+
+/* Judul kolom: grid 24 kolom dengan jarak yang sama seperti baris */
+.sipma-limit-head {
+    display: none;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    column-gap: 16px;
+    padding-bottom: 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--sp-light);
 }
 
 .sipma-limit-name {
     display: block;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 600;
     color: var(--sp-heading);
 }
@@ -5330,28 +5381,145 @@ select.fi-select-input:has(option[value='']:checked) {
 .sipma-limit-hint {
     display: block;
     margin-top: 2px;
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--sp-light);
 }
 
-/* Kolom template: nama berkas (satu baris, terpotong) + aksi kecil di bawahnya */
-.sipma-limit-template .fi-fo-component-ctn {
+/* Status sebaris: switch/badge + ikon kembalikan bawaan */
+.sipma-limit-status > .fi-fo-component-ctn {
+    display: flex;
+    align-items: center;
     gap: 8px;
 }
 
+.sipma-limit-status .fi-fo-actions {
+    flex: none;
+}
+
+/* Template: nama berkas + "Diunggah dari" di atas, tombol aksi di bawah */
+.sipma-limit-template > .fi-fo-component-ctn {
+    gap: 10px;
+}
+
+.sipma-limit-template > .fi-fo-component-ctn > * {
+    min-width: 0;
+}
+
+.sipma-limit-template .fi-ac {
+    gap: 8px;
+}
+
+/* Nama asli unggahan bisa panjang: satu baris, sisanya "…" (lengkap di tooltip) */
+.sipma-limit-hint.is-truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sipma-limit-size > .fi-fo-component-ctn {
+    gap: 8px;
+}
+
+/* Badge status terkunci (Foto, Paspor, Dokumen lain): alasan di tooltip */
+.sipma-limit-lock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background-color: var(--sp-gray-l);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--sp-muted);
+    cursor: help;
+    white-space: nowrap;
+}
+
+.sipma-limit-lock-icon {
+    width: 13px;
+    height: 13px;
+}
+
+/* Jenis berkas: chip kecil; terpilih = tonal primary, tidak terpilih = garis tipis */
+.sipma-limit-formats .fi-fo-toggle-buttons {
+    gap: 6px;
+}
+
+.sipma-limit-formats .fi-btn {
+    min-height: 0;
+    padding: 3px 9px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.sipma-limit-formats input:not(:checked) + .fi-btn {
+    background-color: transparent;
+    color: var(--sp-light);
+    box-shadow: inset 0 0 0 1px var(--sp-border);
+}
+
+.sipma-limit-formats input:checked + .fi-btn {
+    background-color: var(--sp-primary-l);
+    color: var(--sp-primary-ink);
+    box-shadow: inset 0 0 0 1px transparent;
+}
+
+/* Hover: Filament mengganti latar jadi primary pekat (teks tenggelam); di sini cukup sedikit lebih
+   pekat dari keadaannya, teks tetap terbaca */
+.sipma-limit-formats input:checked + .fi-btn:hover {
+    background-color: color-mix(in srgb, var(--sp-primary) 22%, transparent);
+    color: var(--sp-primary-ink);
+}
+
+.sipma-limit-formats input:not(:checked) + .fi-btn:hover {
+    background-color: var(--sp-gray-l);
+    color: var(--sp-muted);
+    box-shadow: inset 0 0 0 1px var(--sp-border-2);
+}
+
+.sipma-limit-formats input:focus-visible + .fi-btn {
+    outline: 2px solid var(--sp-primary);
+    outline-offset: 1px;
+}
+
+/* Nama template: satu baris, terpotong; rincian di tooltip */
 .sipma-limit-file {
     display: block;
     overflow: hidden;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--sp-heading);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.sipma-limit-file:not(.is-empty) {
+    cursor: help;
+}
+
 .sipma-limit-file.is-empty {
     font-weight: 400;
     color: var(--sp-light);
+}
+
+@media (min-width: 768px) {
+    .sipma-limit-head {
+        display: grid;
+    }
+}
+
+/* HP: kolom bertumpuk, tiap sel memberi judul kecilnya sendiri */
+@media (max-width: 767px) {
+    .sipma-limit-cell[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 4px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--sp-light);
+    }
 }
 
 /* ─────────────────────────────────────────────────────────────

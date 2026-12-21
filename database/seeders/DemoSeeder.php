@@ -10,7 +10,6 @@ use App\Enums\LoaStatus;
 use App\Enums\MouStatus;
 use App\Enums\NumberType;
 use App\Enums\PaymentStatus;
-use App\Enums\PaymentType;
 use App\Enums\StudentCardStatus;
 use App\Enums\StudentCourseStatus;
 use App\Enums\StudentStatus;
@@ -21,6 +20,8 @@ use App\Models\Agent;
 use App\Models\Course;
 use App\Models\Faculty;
 use App\Models\Lecturer;
+use App\Models\Loa;
+use App\Models\Mou;
 use App\Models\PaymentAccount;
 use App\Models\Program;
 use App\Models\Student;
@@ -104,7 +105,7 @@ class DemoSeeder extends Seeder
             ...array_fill(0, 5, StudentStatus::Revision),
             ...array_fill(0, 5, StudentStatus::Approved),
             // Aktif sebelum LOA terbit agar keduanya punya pendaftar mandiri (indeks kelipatan 5) untuk
-            // StudentAccountSeeder. Selesai di tengah agar program Kedokteran (indeks 5) kebagian
+            // StudentAccountSeeder. Selesai di tengah agar program Kedokteran (indeks 2 dan 5) kebagian
             // mahasiswa Aktif dan LOA terbit, sehingga admin.fk@ bisa mencoba mengaktifkan.
             ...array_fill(0, 4, StudentStatus::Enrolled),
             ...array_fill(0, 2, StudentStatus::Completed),
@@ -149,7 +150,8 @@ class DemoSeeder extends Seeder
         $mou = $agent->mous()->make([
             'file_path' => $this->dummyFile(PrivateFiles::agentDirectory($agent->id, 'mou'), 'pdf'),
             'status' => $mouStatus,
-            'mou_number' => $mouStatus === MouStatus::Approved ? Numbering::next(NumberType::Mou) : null,
+            // Nomor surat resmi universitas (contoh format), bukan dari Sistem → Penomoran
+            'mou_number' => $mouStatus === MouStatus::Approved ? sprintf('%d/UN14/HK.07.01/%s', 20 + Mou::query()->count(), now()->subMonths(6)->year) : null,
             'verified_at' => $mouStatus === MouStatus::Approved ? now()->subMonths(6) : null,
         ]);
         // Diunggah sebelum diperiksa
@@ -226,7 +228,8 @@ class DemoSeeder extends Seeder
 
         if ($status->isAccepted()) {
             $student->loa()->create([
-                'loa_number' => Numbering::next(NumberType::Loa),
+                // Nomor surat dinas universitas (contoh format), bukan dari Sistem → Penomoran
+                'loa_number' => sprintf('B/%d/UN14.I/TM.00.09/%s', 6300 + Loa::query()->count(), now()->year),
                 'file_path' => $this->dummyFile(PrivateFiles::studentDirectory($student->id, 'loa'), 'pdf'),
                 'status' => LoaStatus::Uploaded,
                 'issued_at' => now()->subDays(random_int(1, 60)),
@@ -248,12 +251,14 @@ class DemoSeeder extends Seeder
             };
 
             $extension = $type === DocumentType::Photo ? 'png' : 'pdf';
+            // Pas foto = ilustrasi dummy (DemoPhoto) agar KTM dan detail mahasiswa tidak menampilkan kotak polos.
+            $photo = $type === DocumentType::Photo ? DemoPhoto::png($student->id, $student->gender) : null;
 
             $student->documents()->create([
                 'type' => $type,
-                'file_path' => $this->dummyFile(PrivateFiles::studentDirectory($student->id, 'documents'), $extension),
+                'file_path' => $this->dummyFile(PrivateFiles::studentDirectory($student->id, 'documents'), $extension, $photo),
                 'original_name' => $type->value.'.'.$extension,
-                'file_size' => 1024,
+                'file_size' => $photo !== null ? strlen($photo) : 1024,
                 'mime_type' => $extension === 'png' ? 'image/png' : 'application/pdf',
                 'status' => $documentStatus,
                 'revision_note' => $documentStatus === DocumentStatus::Revision ? 'The signature of the doctor is missing.' : null,
@@ -279,32 +284,32 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * Semua jenis biaya. Disetujui: biaya pendaftaran menunggu verifikasi dan
-     * biaya kuliah belum dibayar (bisa dicoba diunggah); LOA terbit: semua terverifikasi.
+     * Satu transaksi per pendaftar (biaya pendaftaran + biaya kuliah). Disetujui: separuh
+     * menunggu verifikasi, separuh belum dibayar (bisa dicoba diunggah); LOA terbit: terverifikasi.
      */
     private function payments(Student $student, StudentStatus $status): void
     {
         $workflow = app(StudentWorkflow::class);
+        $verified = $status->isAccepted();
+        $account = PaymentAccount::bestFor($student->program_id);
+        // Tagihan terbit saat disetujui; sebagian pendaftar disetujui belum mengunggah bukti
+        $unpaid = $status === StudentStatus::Approved && crc32($student->full_name) % 2 === 0;
 
-        foreach ($workflow->requiredPaymentTypes($student) as $type) {
-            if ($status === StudentStatus::Approved && $type !== PaymentType::AdmissionFee) {
-                continue;
-            }
-
-            $verified = $status->isAccepted();
-            $account = PaymentAccount::bestFor($type, $student->program_id);
-
-            $student->payments()->create([
-                'type' => $type,
-                'amount' => $workflow->feeFor($student, $type),
-                'payment_account_id' => $account?->id,
-                'va_number' => $account?->va_number,
-                'proof_file' => $this->dummyFile(PrivateFiles::studentDirectory($student->id, 'payments'), 'png'),
-                'status' => $verified ? PaymentStatus::Verified : PaymentStatus::Pending,
-                'receipt_number' => $verified ? Numbering::next(NumberType::Receipt) : null,
-                'verified_at' => $verified ? now() : null,
-            ]);
-        }
+        $student->payment()->create([
+            'items' => $workflow->feeItems($student),
+            'amount' => $workflow->totalFee($student),
+            'payment_account_id' => $account?->id,
+            'va_number' => $account?->va_number,
+            'proof_file' => $unpaid ? null : $this->dummyFile(PrivateFiles::studentDirectory($student->id, 'payments'), 'png'),
+            'submitted_at' => $unpaid ? null : now()->subDays(random_int(1, 10)),
+            'status' => match (true) {
+                $unpaid => PaymentStatus::Unpaid,
+                $verified => PaymentStatus::Verified,
+                default => PaymentStatus::Pending,
+            },
+            'receipt_number' => $verified ? Numbering::next(NumberType::Receipt) : null,
+            'verified_at' => $verified ? now() : null,
+        ]);
     }
 
     /**
@@ -499,13 +504,13 @@ class DemoSeeder extends Seeder
     /**
      * Berkas dummy kecil yang valid (PDF satu halaman / PNG 1×1) agar pratinjau bisa dicoba.
      */
-    private function dummyFile(string $directory, string $extension): string
+    private function dummyFile(string $directory, string $extension, ?string $contents = null): string
     {
         $path = $directory.'/'.Str::uuid().'.'.$extension;
 
-        Storage::disk(PrivateFiles::DISK)->put($path, $extension === 'png'
+        Storage::disk(PrivateFiles::DISK)->put($path, $contents ?? ($extension === 'png'
             ? base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
-            : "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+            : "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"));
 
         return $path;
     }

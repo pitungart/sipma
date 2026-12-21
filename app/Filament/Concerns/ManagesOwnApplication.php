@@ -4,7 +4,6 @@ namespace App\Filament\Concerns;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Filament\Support\FormModal;
 use App\Filament\Support\TemplateDownload;
@@ -13,6 +12,7 @@ use App\Models\Payment;
 use App\Models\Student;
 use App\Support\ApplicantDetails;
 use App\Support\FileTemplates;
+use App\Support\Rupiah;
 use App\Support\UploadLimits;
 use App\Workflow\StudentWorkflow;
 use App\Workflow\SubmissionChecklist;
@@ -142,22 +142,23 @@ trait ManagesOwnApplication
     }
 
     /**
-     * UC-10: unggah / ganti bukti bayar satu jenis biaya setelah disetujui (keputusan 8 Oktober
-     * 2026: satu bukti per mahasiswa per jenis biaya). Bukti terverifikasi tidak bisa diganti.
+     * UC-10: unggah / ganti bukti bayar setelah disetujui. Satu transaksi per pendaftar (keputusan
+     * 30 November 2026): satu bukti untuk total biaya program. Bukti terverifikasi tidak bisa diganti.
      */
     public function uploadPaymentAction(): Action
     {
-        $type = fn (array $arguments): PaymentType => PaymentType::from($arguments['type'] ?? '');
+        $hasProof = fn (): bool => $this->applicant()->payment()->whereNotNull('proof_file')->exists();
 
         return FormModal::apply(Action::make('uploadPayment'))
-            ->label(fn (array $arguments): string => $this->applicant()->payments()->where('type', $type($arguments))->exists()
-                ? __('agent.students.payments.replace')
-                : __('agent.students.payments.upload'))
-            ->icon(fn (array $arguments): string => $this->applicant()->payments()->where('type', $type($arguments))->exists() ? 'lucide-refresh-cw' : 'lucide-upload')
+            ->label(fn (): string => $hasProof() ? __('agent.students.payments.replace') : __('agent.students.payments.upload'))
+            ->icon(fn (): string => $hasProof() ? 'lucide-refresh-cw' : 'lucide-upload')
             ->color('primary')
             ->size('sm')
-            ->modalHeading(fn (array $arguments): string => __('agent.students.payments.upload').' · '.$type($arguments)->getLabel())
-            ->modalDescription(fn (): string => __('agent.students.payments.proof_hint', ['max' => UploadLimits::label(UploadLimits::paymentProof())]))
+            ->modalHeading(fn (): string => __('agent.students.payments.upload').' · '.__('admin.payment.bill_title'))
+            ->modalDescription(fn (): string => __('agent.students.payments.proof_hint', [
+                'max' => UploadLimits::label(UploadLimits::paymentProof()),
+                'total' => Rupiah::format(app(StudentWorkflow::class)->totalFee($this->applicant())),
+            ]))
             ->modalIcon('lucide-receipt')
             ->modalWidth(MaxWidth::Large)
             ->modalSubmitActionLabel(__('agent.students.payments.send'))
@@ -169,8 +170,8 @@ trait ManagesOwnApplication
                     ->storeFiles(false) // StudentWorkflow menyimpannya di disk privat
                     ->required(),
             ])
-            ->action(fn (array $arguments, array $data) => $this->run(
-                fn (StudentWorkflow $w) => $w->submitPayment($this->applicant(), $type($arguments), $data['file']),
+            ->action(fn (array $data) => $this->run(
+                fn (StudentWorkflow $w) => $w->submitPayment($this->applicant(), $data['file']),
                 'payment_uploaded',
                 ability: 'pay',
             ));
@@ -183,12 +184,12 @@ trait ManagesOwnApplication
             ->icon('lucide-eye')
             ->color('gray')
             ->size('sm')
-            ->modalHeading(fn (array $arguments): string => $this->payment($arguments)->type->getLabel())
+            ->modalHeading(fn (): string => __('admin.payment.bill_title'))
             ->modalWidth(MaxWidth::FiveExtraLarge)
             ->modalContent(fn (array $arguments) => view('filament.admin.applicants.preview', [
                 'url' => route('files.payment', $this->payment($arguments)),
                 'image' => ! str_ends_with((string) $this->payment($arguments)->proof_file, '.pdf'),
-                'title' => $this->payment($arguments)->type->getLabel(),
+                'title' => __('admin.payment.bill_title'),
             ]))
             ->modalSubmitAction(false)
             ->modalCancelActionLabel(__('admin.applicant.actions.close'));
@@ -241,7 +242,7 @@ trait ManagesOwnApplication
             'checklist' => $this->canChange() ? $this->checklist()->items() : new Collection,
             'paymentsOpen' => $student->status === StudentStatus::Approved || $student->status->isAccepted(),
             'canPay' => $student->status === StudentStatus::Approved,
-            'fees' => ApplicantDetails::fees($student),
+            'bill' => ApplicantDetails::bill($student),
             'loa' => $student->loa,
         ];
     }
@@ -284,7 +285,7 @@ trait ManagesOwnApplication
 
     private function payment(array $arguments): Payment
     {
-        $payment = $this->applicant()->payments()->find($arguments['payment'] ?? null);
+        $payment = $this->applicant()->payment()->whereKey($arguments['payment'] ?? null)->first();
         abort_if($payment === null, 404);
 
         return $payment;

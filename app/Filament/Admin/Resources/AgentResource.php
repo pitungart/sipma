@@ -9,8 +9,10 @@ use App\Filament\Support\FormModal;
 use App\Models\Agent;
 use App\Models\Program;
 use App\Workflow\MouWorkflow;
+use App\Workflow\OfficialNumber;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Support\Enums\MaxWidth;
 use Filament\Tables;
@@ -146,6 +148,14 @@ class AgentResource extends Resource
                     ->modalWidth(MaxWidth::Large)
                     ->modalSubmitActionLabel(__('admin.agent.actions.approve'))
                     ->form([
+                        // Nomor surat resmi universitas (ditandatangani Rektor), bukan dibuat SIPMA
+                        TextInput::make('mou_number')
+                            ->label(__('admin.agent.fields.mou_number'))
+                            ->placeholder('xx/UN14/HK.07.01/YYYY')
+                            ->helperText(__('admin.agent.mou_number_hint'))
+                            ->maxLength(OfficialNumber::MAX_LENGTH)
+                            ->unique('mous', 'mou_number')
+                            ->required(),
                         CheckboxList::make('programs')
                             ->label(__('admin.agent.fields.programs'))
                             ->helperText(__('admin.agent.programs_hint'))
@@ -154,7 +164,7 @@ class AgentResource extends Resource
                             ->required(),
                     ])
                     ->action(fn (Agent $record, array $data) => static::runStep(
-                        fn (MouWorkflow $w) => $w->approve($record->latestMou, $data['programs']),
+                        fn (MouWorkflow $w) => $w->approve($record->latestMou, $data['programs'], $data['mou_number']),
                         __('admin.agent.done.approved'),
                     )),
 

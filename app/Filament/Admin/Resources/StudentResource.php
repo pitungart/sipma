@@ -9,18 +9,27 @@ use App\Enums\StudentStatus;
 use App\Filament\Admin\Resources\StudentResource\Pages;
 use App\Filament\Support\ApplicantForm;
 use App\Models\Agent;
+use App\Models\Document;
+use App\Models\Loa;
+use App\Models\Payment;
 use App\Models\Program;
 use App\Models\Student;
+use App\Support\ApplicantDocumentArchive;
 use App\Support\EnrollmentPeriod;
 use Filament\Facades\Filament;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Js;
 use Illuminate\Support\Str;
+use Livewire\Component;
 
 /**
  * UC-15 Kelola pendaftaran (Super Admin) dan UC-28 Lihat mahasiswa di programnya (Admin Fakultas,
@@ -225,33 +234,36 @@ class StudentResource extends Resource
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
+            // Rapat KUI 1 Desember 2026: data ditangani per agen dan per periode masuk, jadi saringan
+            // selalu tampil di atas tabel (ikut berlaku untuk Ekspor dan unduh ZIP massal).
             ->filters([
+                Tables\Filters\SelectFilter::make('agent')
+                    ->label(__('admin.applicant.filters.agent'))
+                    ->placeholder(__('admin.applicant.filters.agent_all'))
+                    ->options(fn (): array => static::agentFilterOptions())
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        null, '' => $query,
+                        'none' => $query->whereNull('agent_id'),
+                        default => $query->where('agent_id', $data['value']),
+                    }),
+
+                Tables\Filters\SelectFilter::make('period')
+                    ->label(__('admin.applicant.fields.enrollment_period'))
+                    ->placeholder(__('admin.applicant.filters.period_all'))
+                    ->options(fn (): array => EnrollmentPeriod::options(Student::query()->visibleTo(Filament::auth()->user())->whereNotIn('status', Pages\ListApplicants::MOVED_TO_ACADEMIC)))
+                    ->searchable()
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->inEnrollmentPeriod($data['value'])
+                        : $query),
+
                 Tables\Filters\SelectFilter::make('program_id')
                     ->label(__('admin.program.label'))
+                    ->placeholder(__('admin.applicant.filters.program_all'))
                     ->options(fn (): array => Program::query()->visibleTo(Filament::auth()->user())->orderBy('name')->pluck('name', 'id')->all())
                     ->searchable(),
-
-                Tables\Filters\SelectFilter::make('enrollment_year')
-                    ->label(__('admin.applicant.fields.enrollment_year'))
-                    ->options(fn (): array => EnrollmentPeriod::years()),
-
-                Tables\Filters\SelectFilter::make('enrollment_month')
-                    ->label(__('admin.applicant.fields.enrollment_month'))
-                    ->options(fn (): array => EnrollmentPeriod::months())
-                    ->searchable(),
-
-                Tables\Filters\SelectFilter::make('source')
-                    ->label(__('admin.dashboard.source'))
-                    ->options([
-                        'agent' => __('admin.dashboard.source_agent'),
-                        'self' => __('admin.dashboard.source_self'),
-                    ])
-                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
-                        'agent' => $query->whereNotNull('agent_id'),
-                        'self' => $query->whereNull('agent_id'),
-                        default => $query,
-                    }),
-            ])
+            ], layout: Tables\Enums\FiltersLayout::AboveContent)
+            ->filtersFormColumns(['sm' => 1, 'md' => 3])
             ->actions([
                 Tables\Actions\ViewAction::make()
                     ->iconButton()
@@ -259,7 +271,68 @@ class StudentResource extends Resource
                     ->color('gray')
                     ->tooltip(__('admin.applicant.open')),
             ])
-            ->bulkActions([]);
+            ->bulkActions([
+                // "Pilih semua" mengikuti tab, pencarian, dan saringan aktif: satu agen/periode sekaligus
+                Tables\Actions\BulkAction::make('downloadDocuments')
+                    ->label(__('admin.applicant.archive.download_bulk'))
+                    ->icon('lucide-folder-down')
+                    ->color('gray')
+                    ->tooltip(__('admin.applicant.archive.bulk_tip'))
+                    ->visible(fn (): bool => Gate::allows('verify', new Student))
+                    ->requiresConfirmation()
+                    ->modalIcon('lucide-folder-down')
+                    ->modalHeading(fn (Collection $records): string => trans_choice('admin.applicant.archive.bulk_heading', $records->count(), ['count' => $records->count()]))
+                    ->modalDescription(null)
+                    ->modalContent(fn () => view('filament.admin.action-info', ['text' => __('admin.applicant.archive.bulk_info')]))
+                    ->modalSubmitActionLabel(__('admin.applicant.archive.download'))
+                    ->deselectRecordsAfterCompletion()
+                    ->action(fn (Collection $records, Component $livewire) => static::downloadDocuments($records, $livewire)),
+            ]);
+    }
+
+    /**
+     * Arahkan browser ke tautan ZIP sekali pakai (satu folder per pendaftar). Pemeriksaan di sini
+     * hanya agar tidak berakhir di halaman 403: hak buka tiap berkas diperiksa lagi saat ZIP dibuat.
+     *
+     * @param  Collection<int, Student>  $records
+     */
+    public static function downloadDocuments(Collection $records, Component $livewire): void
+    {
+        abort_unless(Gate::allows('verify', new Student), 403);
+
+        $ids = $records->modelKeys();
+        $hasFiles = Document::query()->whereIn('student_id', $ids)->exists()
+            || Payment::query()->whereIn('student_id', $ids)->whereNotNull('proof_file')->exists()
+            || Loa::query()->whereIn('student_id', $ids)->whereNotNull('file_path')->exists();
+
+        if (! $hasFiles) {
+            Notification::make()->warning()->title(__('admin.applicant.archive.nothing'))->send();
+
+            return;
+        }
+
+        // Pindah lewat JS: responsnya unduhan, jadi halaman dan tabel tetap di tempatnya
+        $livewire->js('window.location.href = '.Js::from(ApplicantDocumentArchive::prepare($ids, folders: true, filename: ApplicantDocumentArchive::selectionFilename())));
+    }
+
+    /**
+     * Agen yang punya pendaftar terlihat oleh pengguna ini (Admin Fakultas hanya melihat agen dari
+     * pendaftar di programnya), didahului pilihan "Tanpa agen".
+     *
+     * @return array<string, string>
+     */
+    public static function agentFilterOptions(): array
+    {
+        $user = Filament::auth()->user();
+
+        return [
+            'none' => __('admin.applicant.filters.agent_none'),
+            ...Agent::query()
+                ->whereHas('students', fn (Builder $students): Builder => $students->visibleTo($user))
+                ->orderBy('company_name')
+                ->pluck('company_name', 'id')
+                ->all(),
+        ];
     }
 
     public static function getPages(): array

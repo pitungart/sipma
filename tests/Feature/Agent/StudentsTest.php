@@ -5,7 +5,6 @@ namespace Tests\Feature\Agent;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\PaymentStatus;
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Filament\Agent\Resources\StudentResource;
 use App\Filament\Agent\Resources\StudentResource\Pages\CreateStudent;
@@ -52,7 +51,7 @@ class StudentsTest extends WorkflowTestCase
         $agent = $this->agent();
         $mou = app(MouWorkflow::class)->submit($agent, $this->pdf());
         $this->actingAs($this->superAdmin());
-        app(MouWorkflow::class)->approve($mou, [$this->covered->id]);
+        app(MouWorkflow::class)->approve($mou, [$this->covered->id], '3/UN14/HK.07.01/2026');
         $this->actingAs($agent->user);
 
         return $agent->fresh();
@@ -137,14 +136,14 @@ class StudentsTest extends WorkflowTestCase
 
     public function test_agent_downloads_document_templates(): void
     {
-        FileTemplates::store(DocumentType::MedicalStatement->value, UploadedFile::fake()->create('Surat sehat.docx', 40, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+        FileTemplates::store(DocumentType::MedicalStatement->value, UploadedFile::fake()->create('Surat sehat.pdf', 40, 'application/pdf'));
         $student = $this->studentOf($this->partner());
 
         Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])
             ->assertSeeHtml(FileTemplates::url(DocumentType::MedicalStatement->value))
             ->assertDontSeeHtml(FileTemplates::url(DocumentType::Photo->value));
 
-        $this->get(FileTemplates::url(DocumentType::MedicalStatement->value))->assertDownload('surat-sehat.docx');
+        $this->get(FileTemplates::url(DocumentType::MedicalStatement->value))->assertDownload('Template-Medical-Statement-KUI-Udayana.pdf');
     }
 
     public function test_agent_uploads_documents_and_submits(): void
@@ -254,7 +253,7 @@ class StudentsTest extends WorkflowTestCase
 
     // ── Tahap 2: pembayaran (UC-10) & LOA (UC-02) ────────────────────────────
 
-    public function test_agent_pays_each_fee_after_approval(): void
+    public function test_agent_pays_the_program_in_one_transaction_after_approval(): void
     {
         $admin = $this->superAdmin();
         $agent = $this->partner();
@@ -266,13 +265,15 @@ class StudentsTest extends WorkflowTestCase
         $page = Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])
             ->assertSee('8808 0001')
             ->assertSee(Rupiah::format(500_000))
-            ->callAction('uploadPayment', data: ['file' => $this->file()], arguments: ['type' => PaymentType::AdmissionFee->value])
+            ->assertSee(Rupiah::format(500_000 + (int) $this->covered->tuition_fee))
+            ->callAction('uploadPayment', data: ['file' => $this->file()])
             ->assertHasNoActionErrors()
             ->assertNotified(__('agent.students.done.payment_uploaded'));
 
-        $payment = $student->payments()->sole();
+        $payment = $student->payment()->sole();
         $this->assertSame(PaymentStatus::Pending, $payment->status);
         $this->assertSame('8808 0001', $payment->va_number);
+        $this->assertSame((float) 500_000 + (float) $this->covered->tuition_fee, (float) $payment->amount);
         Notification::assertSentTo($admin, PaymentSubmitted::class);
 
         // KUI menolak → alasan tampil, bukti bisa diganti
@@ -281,7 +282,7 @@ class StudentsTest extends WorkflowTestCase
         $this->actingAs($agent->user);
         Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])
             ->assertSee('Amount does not match')
-            ->callAction('uploadPayment', data: ['file' => $this->file()], arguments: ['type' => PaymentType::AdmissionFee->value])
+            ->callAction('uploadPayment', data: ['file' => $this->file()])
             ->assertHasNoActionErrors();
         $this->assertSame(PaymentStatus::Pending, $payment->fresh()->status);
 
@@ -290,8 +291,8 @@ class StudentsTest extends WorkflowTestCase
         app(StudentWorkflow::class)->verifyPayment($payment->fresh());
         $this->actingAs($agent->user);
         Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])
-            ->callAction('uploadPayment', data: ['file' => $this->file()], arguments: ['type' => PaymentType::AdmissionFee->value])
-            ->assertNotified(__('workflow.errors.payment_already_verified', ['type' => PaymentType::AdmissionFee->getLabel()]));
+            ->callAction('uploadPayment', data: ['file' => $this->file()])
+            ->assertNotified(__('workflow.errors.payment_already_verified'));
     }
 
     public function test_payment_is_closed_before_approval(): void
@@ -303,8 +304,8 @@ class StudentsTest extends WorkflowTestCase
         Livewire::test(ViewStudent::class, ['record' => $draft->getRouteKey()])
             ->assertSee(__('agent.students.payments.fees_locked_body'))
             ->assertSee(__('agent.students.payments.loa_locked_body'))
-            ->callAction('uploadPayment', data: ['file' => $this->file()], arguments: ['type' => PaymentType::AdmissionFee->value]);
-        $this->assertSame(0, $draft->payments()->count());
+            ->callAction('uploadPayment', data: ['file' => $this->file()]);
+        $this->assertSame(0, $draft->payment()->count());
     }
 
     public function test_agent_downloads_the_loa_once_issued(): void
@@ -315,7 +316,7 @@ class StudentsTest extends WorkflowTestCase
         Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])->assertActionHidden('downloadLoa');
 
         $this->actingAs($this->superAdmin());
-        $loa = app(StudentWorkflow::class)->issueLoa($student, $this->pdf());
+        $loa = app(StudentWorkflow::class)->issueLoa($student, $this->pdf(), 'B/6330/UN14.I/TM.00.09/2026');
 
         $this->actingAs($agent->user);
         Livewire::test(ViewStudent::class, ['record' => $student->getRouteKey()])->assertActionVisible('downloadLoa');

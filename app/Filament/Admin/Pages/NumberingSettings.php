@@ -22,8 +22,9 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 
 /**
- * Sistem → Penomoran (keputusan 7 Oktober 2026): Super Admin menyusun nomor LOA, pendaftaran,
- * MOU, dan kwitansi dari atribut berurutan (teks, nomor urut, tahun, bulan) dan satu pemisah.
+ * Sistem → Penomoran (keputusan 7 Oktober 2026): Super Admin menyusun nomor pendaftaran, kwitansi,
+ * dan KTM dari atribut berurutan (teks, nomor urut, tahun, bulan) dan satu pemisah. Nomor MOU dan
+ * LOA tidak di sini: diketik staf sesuai surat resmi universitas (30 November 2026).
  *
  * Satu jenis nomor diedit dalam satu waktu (kartu jenis di atas). Susunan keempat jenis tetap
  * dipegang di halaman, jadi berpindah kartu tidak membuang perubahan; Simpan hanya menyimpan

@@ -4,12 +4,10 @@
 return [
 
     'title' => 'Numbering',
-    'description' => 'Compose the numbers the system issues. Changes apply to the next number only; issued numbers never change.',
+    'description' => 'Compose the numbers the system issues: applications, receipts and student cards. Changes apply to the next number only; issued numbers never change. MOU and LOA numbers follow the university’s official letters, so staff type them when approving an MOU or uploading an LOA.',
     'types_label' => 'Number types',
     'types' => [
         'application' => ['label' => 'Application number', 'short' => 'application', 'when' => 'Issued when the application is first submitted.', 'purpose' => 'Each applicant’s unique identifier. Used to find and track applications in the KUI and agent panels, and shown in the student portal, applicant exports and grade sheets.'],
-        'loa' => ['label' => 'LOA number', 'short' => 'LOA', 'when' => 'Issued when the LOA is uploaded, unless staff type a number themselves.', 'purpose' => 'Reference number of the Letter of Acceptance, the official proof that the student was accepted. Stored with the LOA file and shown on the applicant’s details.'],
-        'mou' => ['label' => 'MOU number', 'short' => 'MOU', 'when' => 'Issued when an agent MOU is approved.', 'purpose' => 'Reference number of the cooperation agreement between KUI and a partner agent. Shown on the MOU page, the agent dashboard and the agent record.'],
         'receipt' => ['label' => 'Receipt number', 'short' => 'receipt', 'when' => 'Issued when a payment is verified.', 'purpose' => 'Receipt number that serves as official proof of payment. Shown in the student’s fee details and in KUI’s payment list for reconciliation.'],
         'student_card' => ['label' => 'Student card number', 'short' => 'student card', 'when' => 'Issued when a student card is issued, unless staff type a number themselves.', 'purpose' => 'The international student’s ID number for the study period. Printed on the student card and shown in the student portal and academic records.'],
     ],
@@ -52,7 +50,7 @@ return [
     ],
     'facts' => [
         'issued' => ['title' => 'Issued numbers are safe', 'body' => 'Numbers already issued never change when the format changes, and are never issued twice.'],
-        'realtime' => ['title' => 'Applies immediately', 'body' => 'The saved format is used for the next number, e.g. when an application is submitted or an LOA is uploaded.'],
+        'realtime' => ['title' => 'Applies immediately', 'body' => 'The saved format is used for the next number, e.g. when an application is submitted or a payment is verified.'],
         'paper' => ['title' => 'Continue a paper register', 'body' => 'Set "Start at" on the Sequence to continue numbering from an earlier manual register.'],
     ],
     'separator_hint' => 'The character between attributes.',

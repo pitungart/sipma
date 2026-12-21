@@ -63,7 +63,7 @@ class StudentWorkflowTest extends WorkflowTestCase
     private function expectLoaRefused(Student $student, string $reason): void
     {
         try {
-            $this->workflow()->issueLoa($student, $this->pdf());
+            $this->workflow()->issueLoa($student, $this->pdf(), 'B/1/UN14.I/TM.00.09/2026');
             $this->fail("LOA should be refused: {$reason}.");
         } catch (WorkflowException) {
             $this->assertSame(StudentStatus::Approved, $student->fresh()->status);
@@ -91,15 +91,25 @@ class StudentWorkflowTest extends WorkflowTestCase
         $this->assertSame(StudentStatus::Approved, $student->fresh()->status);
         Notification::assertSentTo($owner, ApplicationApproved::class);
 
-        $payment = $this->workflow()->submitPayment($student->fresh(), PaymentType::AdmissionFee, $this->pdf());
-        $this->assertSame('500000.00', $payment->amount);
-        Notification::assertSentTo($admin, PaymentSubmitted::class);
-        $tuition = $this->workflow()->submitPayment($student->fresh(), PaymentType::TuitionFee, $this->pdf());
+        // Tagihan terbit saat disetujui: rincian & total dikunci, belum ada bukti
+        $bill = $student->fresh()->payment;
+        $this->assertSame(PaymentStatus::Unpaid, $bill->status);
+        $this->assertSame('5000000.00', $bill->amount);
+        $this->assertFalse($bill->hasProof());
 
+        // Satu transaksi: biaya pendaftaran + biaya kuliah dirinci, totalnya dibayar sekaligus
+        $this->actingAs($owner);
+        $payment = $this->workflow()->submitPayment($student->fresh(), $this->pdf());
+        $this->assertSame($bill->getKey(), $payment->getKey(), 'the proof is attached to the bill');
+        $this->assertSame('5000000.00', $payment->amount);
+        $this->assertSame(['admission_fee' => '500000.00', 'tuition_fee' => '4500000.00'], $payment->items);
+        $this->assertNotNull($payment->submitted_at);
+        Notification::assertSentTo($admin, PaymentSubmitted::class);
+        $this->actingAs($admin);
+
+        $this->expectLoaRefused($student->fresh(), 'the payment is not verified yet');
         $this->workflow()->verifyPayment($payment);
-        $this->expectLoaRefused($student->fresh(), 'tuition is not verified yet');
-        $this->workflow()->verifyPayment($tuition);
-        $loa = $this->workflow()->issueLoa($student->fresh(), $this->pdf(), 'LOA/001');
+        $loa = $this->workflow()->issueLoa($student->fresh(), $this->pdf(), 'B/6314/UN14.I/TM.00.09/2026');
 
         $this->assertSame(StudentStatus::LoaIssued, $student->fresh()->status);
         $this->assertSame(LoaStatus::Uploaded, $loa->status);
@@ -276,10 +286,10 @@ class StudentWorkflowTest extends WorkflowTestCase
         $student = $this->student($this->program(admissionFee: 500000), StudentStatus::Approved);
         $this->actingAs($this->superAdmin());
 
-        $this->assertSame([PaymentType::AdmissionFee, PaymentType::TuitionFee], $this->workflow()->outstandingPayments($student)->all());
+        $this->assertFalse($this->workflow()->isPaid($student));
 
         $this->expectException(WorkflowException::class);
-        $this->workflow()->issueLoa($student, $this->pdf());
+        $this->workflow()->issueLoa($student, $this->pdf(), 'B/6314/UN14.I/TM.00.09/2026');
     }
 
     public function test_approve_needs_program_fees_above_zero(): void
@@ -300,19 +310,20 @@ class StudentWorkflowTest extends WorkflowTestCase
         $this->assertSame(StudentStatus::Approved, $student->fresh()->status);
     }
 
-    public function test_approve_needs_a_va_account_for_every_fee(): void
+    public function test_approve_needs_an_active_va_account_for_the_program(): void
     {
         PaymentAccount::query()->delete();
-        PaymentAccount::create(['bank_name' => 'BPD Bali', 'account_name' => 'Unud', 'va_number' => '8808 1', 'fee_type' => PaymentType::AdmissionFee, 'is_active' => true]);
-        PaymentAccount::create(['bank_name' => 'BPD Bali', 'account_name' => 'Unud', 'va_number' => '8808 2', 'fee_type' => PaymentType::TuitionFee, 'is_active' => false]);
-        $student = $this->inReview($this->program());
+        $program = $this->program();
+        $other = $this->program();
+        PaymentAccount::create(['bank_name' => 'BPD Bali', 'account_name' => 'Unud', 'va_number' => '8808 1', 'program_id' => $other->id, 'is_active' => true]);
+        PaymentAccount::create(['bank_name' => 'BPD Bali', 'account_name' => 'Unud', 'va_number' => '8808 2', 'program_id' => $program->id, 'is_active' => false]);
+        $student = $this->inReview($program);
 
         try {
             $this->workflow()->approve($student);
-            $this->fail('Approval should be refused without an active VA for tuition.');
+            $this->fail('Approval should be refused without an active VA for the program.');
         } catch (WorkflowException $e) {
-            $this->assertStringContainsString(PaymentType::TuitionFee->getLabel(), $e->getMessage());
-            $this->assertStringNotContainsString(PaymentType::AdmissionFee->getLabel(), $e->getMessage());
+            $this->assertSame(__('workflow.errors.va_not_set', ['program' => $program->name]), $e->getMessage());
         }
 
         PaymentAccount::query()->where('va_number', '8808 2')->update(['is_active' => true]);
@@ -320,29 +331,33 @@ class StudentWorkflowTest extends WorkflowTestCase
         $this->assertSame(StudentStatus::Approved, $student->fresh()->status);
     }
 
-    public function test_loa_numbers_are_automatic_sequential_and_kept_on_reupload(): void
+    public function test_loa_number_is_the_typed_university_letter_number(): void
     {
         $this->actingAs($this->superAdmin());
-        $year = now()->year;
 
-        $first = $this->workflow()->issueLoa($this->paid($this->student(status: StudentStatus::Approved)), $this->pdf());
-        $second = $this->workflow()->issueLoa($this->paid($this->student(status: StudentStatus::Approved)), $this->pdf());
-        $manual = $this->workflow()->issueLoa($this->paid($this->student(status: StudentStatus::Approved)), $this->pdf(), 'KUI/123/2026');
+        // Nomor surat dinas universitas (ditandatangani WR4), bukan dibuat SIPMA
+        $student = $this->paid($this->student(status: StudentStatus::Approved));
+        $loa = $this->workflow()->issueLoa($student, $this->pdf(), "  B/6314/UN14.I/TM.00.09/2026 \n");
+        $this->assertSame('B/6314/UN14.I/TM.00.09/2026', $loa->loa_number);
+        $this->assertDatabaseCount('number_sequences', 0);
 
-        $this->assertSame("LOA/SIPMA/{$year}/0001", $first->loa_number);
-        $this->assertSame("LOA/SIPMA/{$year}/0002", $second->loa_number);
-        $this->assertSame('KUI/123/2026', $manual->loa_number);
+        // Wajib diisi, unik antar mahasiswa, dan muat di kolom
+        $other = $this->paid($this->student(status: StudentStatus::Approved));
+        foreach (['', '   ', 'B/6314/UN14.I/TM.00.09/2026', str_repeat('9', 101)] as $number) {
+            try {
+                $this->workflow()->issueLoa($other, $this->pdf(), $number);
+                $this->fail("LOA number accepted: '{$number}'.");
+            } catch (WorkflowException) {
+                $this->assertNull($other->fresh()->loa);
+            }
+        }
 
-        // Unggah ulang untuk pendaftar yang sama tetap memakai nomornya
-        $student = $first->student;
-        $student->update(['status' => StudentStatus::Approved]);
-        $again = $this->workflow()->issueLoa($student->fresh(), $this->pdf());
-        $this->assertSame("LOA/SIPMA/{$year}/0001", $again->loa_number);
-
-        // Tahun baru mulai dari 0001 lagi
-        $this->travelTo(now()->addYear()->startOfYear());
-        $next = $this->workflow()->issueLoa($this->paid($this->student(status: StudentStatus::Approved)), $this->pdf());
-        $this->assertSame('LOA/SIPMA/'.($year + 1).'/0001', $next->loa_number);
+        // Unggah ulang untuk mahasiswa yang sama boleh memakai nomornya sendiri atau nomor koreksi
+        $student->fresh()->update(['status' => StudentStatus::Approved]);
+        $this->assertSame('B/6314/UN14.I/TM.00.09/2026', $this->workflow()->issueLoa($student->fresh(), $this->pdf(), 'B/6314/UN14.I/TM.00.09/2026')->loa_number);
+        $student->fresh()->update(['status' => StudentStatus::Approved]);
+        $this->assertSame('B/6315/UN14.I/TM.00.09/2026', $this->workflow()->issueLoa($student->fresh(), $this->pdf(), 'B/6315/UN14.I/TM.00.09/2026')->loa_number);
+        $this->assertDatabaseCount('loas', 1);
     }
 
     public function test_payment_only_after_approval_and_rejection_notifies_owner(): void
@@ -351,13 +366,13 @@ class StudentWorkflowTest extends WorkflowTestCase
         $draft = $this->student($this->program(admissionFee: 100000), owner: $owner);
 
         try {
-            $this->workflow()->submitPayment($draft, PaymentType::AdmissionFee, $this->pdf());
+            $this->workflow()->submitPayment($draft, $this->pdf());
             $this->fail('Payment accepted before approval.');
         } catch (WorkflowException) {
         }
 
         $draft->update(['status' => StudentStatus::Approved]);
-        $payment = $this->workflow()->submitPayment($draft->fresh(), PaymentType::AdmissionFee, $this->pdf());
+        $payment = $this->workflow()->submitPayment($draft->fresh(), $this->pdf());
 
         $this->actingAs($this->superAdmin());
         $this->workflow()->rejectPayment($payment, 'Amount does not match');
@@ -366,7 +381,8 @@ class StudentWorkflowTest extends WorkflowTestCase
         Notification::assertSentTo($owner, PaymentRejected::class);
 
         // Bukti baru menggantikan yang ditolak, kembali menunggu verifikasi
-        $again = $this->workflow()->submitPayment($draft->fresh(), PaymentType::AdmissionFee, $this->pdf());
+        $again = $this->workflow()->submitPayment($draft->fresh(), $this->pdf());
+        $this->assertSame(1, $draft->payment()->count(), 'one transaction per applicant');
         $this->assertTrue($again->is($payment));
         $this->assertSame(PaymentStatus::Pending, $again->status);
     }

@@ -121,7 +121,7 @@ final class AgentDashboard
     }
 
     /**
-     * Mahasiswa disetujui yang masih punya biaya tanpa bukti, atau buktinya ditolak.
+     * Mahasiswa disetujui yang belum mengirim bukti bayar, atau buktinya ditolak.
      *
      * @return Collection<int, array{student: Student, fees: string, rejected: bool}>
      */
@@ -129,13 +129,12 @@ final class AgentDashboard
     {
         return $this->students()->where('status', StudentStatus::Approved)->with('program')->latest('updated_at')->get()
             ->map(function (Student $student): ?array {
-                $open = ApplicantDetails::fees($student)
-                    ->filter(fn (array $fee): bool => in_array($fee['status'], [null, PaymentStatus::Rejected], true));
+                $bill = ApplicantDetails::bill($student);
 
-                return $open->isEmpty() ? null : [
+                return ! $bill['open'] ? null : [
                     'student' => $student,
-                    'fees' => $open->pluck('label')->implode(', '),
-                    'rejected' => $open->contains(fn (array $fee): bool => $fee['status'] === PaymentStatus::Rejected),
+                    'fees' => $bill['total'],
+                    'rejected' => $bill['status'] === PaymentStatus::Rejected,
                 ];
             })
             ->filter()

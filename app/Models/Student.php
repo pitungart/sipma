@@ -188,9 +188,12 @@ class Student extends Model
         return $this->hasMany(Document::class);
     }
 
-    public function payments(): HasMany
+    /**
+     * Satu transaksi pembayaran per pendaftar (rincian biaya pendaftaran + biaya kuliah).
+     */
+    public function payment(): HasOne
     {
-        return $this->hasMany(Payment::class);
+        return $this->hasOne(Payment::class);
     }
 
     public function loa(): HasOne

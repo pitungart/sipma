@@ -66,7 +66,7 @@ return [
     | - enabled: saklar utama; false = perintah berhenti tanpa mengirim apa pun.
     | - submission_after: draf / perlu revisi yang tidak diubah sekian hari diingatkan (sekali per
     |   masa diam). Tidak ada lagi tenggat periode (wawancara KUI, 25 Oktober 2026).
-    | - payment_every: jeda hari pengingat "belum bayar" (VA Unud berlaku 24 jam → 1 hari).
+    | - payment_every: jeda hari pengingat "belum bayar" (VA statis, tanpa batas waktu).
     | - card_expiry_before: KTM mahasiswa Aktif diingatkan sekian hari sebelum habis, sekali per KTM.
     |
     */

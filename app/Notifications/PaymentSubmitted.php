@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Filament\Admin\Resources\StudentResource;
 use App\Models\Payment;
 use App\Models\User;
+use App\Support\Rupiah;
 
 class PaymentSubmitted extends SipmaNotification
 {
@@ -17,7 +18,7 @@ class PaymentSubmitted extends SipmaNotification
 
     protected function body(): string
     {
-        return __('workflow.notifications.payment_submitted.body', ['name' => $this->payment->student->full_name, 'type' => $this->payment->type->getLabel()]);
+        return __('workflow.notifications.payment_submitted.body', ['name' => $this->payment->student->full_name, 'amount' => Rupiah::format($this->payment->amount)]);
     }
 
     protected function icon(): string

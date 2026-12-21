@@ -62,6 +62,7 @@ return [
     ],
 
     'payment_status' => [
+        'unpaid' => 'Unpaid',
         'pending' => 'Awaiting verification',
         'verified' => 'Verified',
         'rejected' => 'Rejected',

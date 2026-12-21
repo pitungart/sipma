@@ -41,7 +41,9 @@
                     @if ($key === 'documents')
                         <span class="sipma-master-tab-count">{{ $documents->filter(fn ($d) => $d['type']->isRequired() && $d['document']?->status === DocumentStatus::Approved)->count() }}/{{ count(\App\Enums\DocumentType::required()) }}</span>
                     @elseif ($key === 'payments' && $paymentsOpen)
-                        <span class="sipma-master-tab-count">{{ $fees->where('status', PaymentStatus::Verified)->count() }}/{{ $fees->count() }}</span>
+                        @if ($bill['status'] === PaymentStatus::Pending)
+                            <span class="sipma-master-tab-dot" title="{{ __('admin.payment.awaiting_verification') }}"></span>
+                        @endif
                     @endif
                 </button>
             @endforeach
@@ -62,6 +64,15 @@
         @if ($canVerify)
             {{-- Dokumen --}}
             <section x-show="tab === 'documents'" x-cloak class="sipma-section">
+                {{-- Rapat KUI 1 Des 2026: semua berkas (dokumen, bukti bayar, LOA) sekali unduh --}}
+                <div class="sipma-subsection-head">
+                    <div>
+                        <h3 class="sipma-card-title">{{ __('admin.applicant.archive.title') }}</h3>
+                        <p class="sipma-card-desc">{{ $archiveFiles > 0 ? trans_choice('admin.applicant.archive.summary', $archiveFiles, ['count' => $archiveFiles]) : __('admin.applicant.archive.empty') }}</p>
+                    </div>
+                    {{ $this->downloadDocumentsAction }}
+                </div>
+
                 @if ($canUpload)
                     <x-sipma.notice :title="__('admin.applicant.upload_on_behalf_title')">{{ __('admin.applicant.upload_on_behalf') }}</x-sipma.notice>
                 @elseif (! $canReview)
@@ -105,21 +116,21 @@
                 @if (! $paymentsOpen)
                     <x-sipma.payments-locked :buttons="false" />
                 @else
+                    @php
+                        $payment = $bill['payment'];
+                    @endphp
                     <ul class="sipma-rows">
-                        @foreach ($fees as $fee)
-                            @php
-                                $payment = $fee['payment'];
-                            @endphp
-                            <x-sipma.fee-row :fee="$fee" wire:key="fee-{{ $fee['type']->value }}-{{ $payment?->getKey() }}">
-                                @if ($payment)
-                                    {{ ($this->previewPaymentAction)(['payment' => $payment->getKey()]) }}
-                                @endif
-                                @if ($payment?->status === PaymentStatus::Pending)
-                                    {{ ($this->verifyPaymentAction)(['payment' => $payment->getKey()]) }}
-                                    {{ ($this->rejectPaymentAction)(['payment' => $payment->getKey()]) }}
-                                @endif
-                            </x-sipma.fee-row>
-                        @endforeach
+                        <x-sipma.bill-row :bill="$bill" wire:key="bill-{{ $payment?->getKey() }}-{{ $payment?->status?->value }}">
+                            @if ($payment?->hasProof())
+                                {{ ($this->previewPaymentAction)(['payment' => $payment->getKey()]) }}
+                            @endif
+                            {{-- KUI bisa mengunggah bukti atas nama pendaftar selama tagihan belum lunas --}}
+                            {{ $this->uploadPaymentAction }}
+                            @if ($payment?->status === PaymentStatus::Pending)
+                                {{ ($this->verifyPaymentAction)(['payment' => $payment->getKey()]) }}
+                                {{ ($this->rejectPaymentAction)(['payment' => $payment->getKey()]) }}
+                            @endif
+                        </x-sipma.bill-row>
                     </ul>
 
                     <x-sipma.loa-row :loa="$record->loa" />

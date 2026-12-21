@@ -2,7 +2,6 @@
 
 namespace App\Filament\Admin\Resources;
 
-use App\Enums\PaymentType;
 use App\Filament\Admin\Resources\Concerns\MasterData;
 use App\Filament\Admin\Resources\PaymentAccountResource\Pages;
 use App\Models\PaymentAccount;
@@ -72,11 +71,6 @@ class PaymentAccountResource extends Resource
                         ->maxLength(50)
                         ->unique(ignoreRecord: true),
 
-                    Forms\Components\Select::make('fee_type')
-                        ->label(__('admin.payment_account.fields.fee_type'))
-                        ->options(PaymentType::class)
-                        ->placeholder(__('admin.common.all_fee_types')),
-
                     Forms\Components\Select::make('program_id')
                         ->label(__('admin.payment_account.fields.program'))
                         ->helperText(__('admin.payment_account.fields.program_hint'))
@@ -105,10 +99,6 @@ class PaymentAccountResource extends Resource
                 Tables\Columns\TextColumn::make('account_name')
                     ->label(__('admin.payment_account.fields.account_name'))
                     ->searchable(),
-
-                Tables\Columns\TextColumn::make('fee_type')
-                    ->label(__('admin.payment_account.fields.fee_type'))
-                    ->placeholder(__('admin.common.all_fee_types')),
 
                 Tables\Columns\TextColumn::make('program.name')
                     ->label(__('admin.payment_account.fields.program'))

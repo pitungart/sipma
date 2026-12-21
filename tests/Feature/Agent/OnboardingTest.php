@@ -159,7 +159,7 @@ class OnboardingTest extends WorkflowTestCase
         $agent = $this->agent();
         $mou = app(MouWorkflow::class)->submit($agent, $this->pdf());
         $this->actingAs($this->superAdmin());
-        app(MouWorkflow::class)->approve($mou, [$this->program()->id]);
+        app(MouWorkflow::class)->approve($mou, [$this->program()->id], '1/UN14/HK.07.01/2026');
 
         $agent->refresh();
         $this->assertTrue($agent->canRegisterStudents());
@@ -226,7 +226,7 @@ class OnboardingTest extends WorkflowTestCase
 
         Livewire::test(ManageMou::class)
             ->assertActionHasUrl('template', FileTemplates::url(FileTemplates::MOU));
-        $this->get(FileTemplates::url(FileTemplates::MOU))->assertDownload('MOU-template-KUI-Udayana.pdf');
+        $this->get(FileTemplates::url(FileTemplates::MOU))->assertDownload('Template-MOU-KUI-Udayana.pdf');
     }
 
     public function test_other_roles_cannot_open_agent_pages(): void

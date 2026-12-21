@@ -3,13 +3,13 @@
 namespace Tests\Feature\Agent;
 
 use App\Enums\DocumentType;
-use App\Enums\PaymentType;
 use App\Enums\StudentStatus;
 use App\Filament\Agent\Pages\Dashboard;
 use App\Models\Agent;
 use App\Models\Program;
 use App\Models\Student;
 use App\Support\AgentDashboard;
+use App\Support\Rupiah;
 use App\Workflow\MouWorkflow;
 use App\Workflow\StudentWorkflow;
 use Filament\Facades\Filament;
@@ -35,7 +35,7 @@ class DashboardTest extends WorkflowTestCase
         $agent = $this->agent();
         $mou = app(MouWorkflow::class)->submit($agent, $this->pdf());
         $this->actingAs($this->superAdmin());
-        app(MouWorkflow::class)->approve($mou, [$this->covered->id]);
+        app(MouWorkflow::class)->approve($mou, [$this->covered->id], '2/UN14/HK.07.01/2026');
         $this->actingAs($agent->user);
 
         return $agent->fresh();
@@ -99,18 +99,16 @@ class DashboardTest extends WorkflowTestCase
 
         $this->assertSame(['Revisi Satu', 'Bayar Dua', 'Siap Tiga'], $names, 'most urgent first; incomplete drafts are not listed');
         $this->assertSame('Fix the photo background', $actions[0]['reason']);
-        $this->assertStringContainsString(__('enums.payment_type.admission_fee'), $actions[1]['reason']);
+        $this->assertStringContainsString(Rupiah::format($workflow->totalFee($approved)), $actions[1]['reason'], 'the program total is shown');
 
-        // Setelah semua bukti diunggah, pembayaran hilang dari daftar
-        $workflow->submitPayment($approved, PaymentType::AdmissionFee, $this->file());
-        $this->assertContains('Bayar Dua', (new AgentDashboard($agent))->actions()->pluck('name'), 'tuition is still unpaid');
-        $workflow->submitPayment($approved, PaymentType::TuitionFee, $this->file());
+        // Setelah bukti diunggah, pembayaran hilang dari daftar
+        $payment = $workflow->submitPayment($approved, $this->file());
         $this->assertNotContains('Bayar Dua', (new AgentDashboard($agent))->actions()->pluck('name'));
 
         // LOA terbit & belum diunduh muncul; setelah diunduh hilang
         $this->actingAs($this->superAdmin());
-        $approved->payments()->get()->each(fn ($payment) => $workflow->verifyPayment($payment));
-        $loa = $workflow->issueLoa($approved->fresh(), $this->pdf());
+        $workflow->verifyPayment($payment);
+        $loa = $workflow->issueLoa($approved->fresh(), $this->pdf(), 'B/6320/UN14.I/TM.00.09/2026');
         $this->assertContains('Bayar Dua', (new AgentDashboard($agent))->actions()->pluck('name'));
         $this->actingAs($agent->user)->get(route('files.loa', $loa))->assertOk();
         $this->assertNotContains('Bayar Dua', (new AgentDashboard($agent))->actions()->pluck('name'));
