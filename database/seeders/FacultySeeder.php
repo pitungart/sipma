@@ -6,7 +6,7 @@ use App\Models\Faculty;
 use Illuminate\Database\Seeder;
 
 /**
- * Fakultas di Universitas Udayana. Kode dipakai sebagai kunci pencocokan, jadi aman diulang.
+ * Fakultas di Universitas Udayana, ditambah Pascasarjana sebagai unit penyelenggara program. Kode dipakai sebagai kunci pencocokan, jadi aman diulang.
  *
  * Catatan: daftar ini perlu dikonfirmasi ke KUI sebelum dipakai di lingkungan produksi.
  */
@@ -29,6 +29,7 @@ class FacultySeeder extends Seeder
         'FPAR' => 'Fakultas Pariwisata',
         'FISIP' => 'Fakultas Ilmu Sosial dan Ilmu Politik',
         'FKP' => 'Fakultas Kelautan dan Perikanan',
+        'PASCA' => 'Pascasarjana',
     ];
 
     public function run(): void

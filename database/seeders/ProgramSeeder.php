@@ -8,57 +8,72 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
 /**
- * 9 program non-degree.
+ * Program short course internasional dari brosur KUI "International Short Course Program"
+ * (diterima 22 Desember 2026): 14 program, 9 aktif sesuai lingkup SIPMA.
  *
- * PERHATIAN: nama, kode dan biaya di bawah ini masih CONTOH untuk pengembangan. Daftar program
- * dan tarif yang sebenarnya menunggu data dari KUI (biaya mengacu SK Rektor), karena itu
- * admission_fee & tuition_fee sengaja 0 agar tidak ada angka karangan yang terbawa ke laporan.
- * Semua nominal dalam Rupiah.
+ * - UISP dibuka satu jalur (Social Anthropology). Personal Trainer & Physiotherapy, Intercultural
+ *   Communications, dan Tropical Coastal Ecology nonaktif; Super Admin bisa mengaktifkannya.
+ * - Internship nonaktif: alur kerja samanya institusional, di luar lingkup pendaftaran SIPMA.
+ *   "Exchange Program" di brosur tidak punya fakultas maupun nama program, jadi tidak dimasukkan.
+ * - Dua program bernama "Internship"; fakultasnya ditulis di nama supaya bisa dibedakan.
+ * - `replaces`: kode program contoh lama yang diganti di tempat, sehingga pendaftar, MOU, dan
+ *   rekeningnya tetap terhubung.
+ * - Brosur tidak memuat deskripsi, durasi, dan biaya. Deskripsi disusun dari nama program; biaya
+ *   sengaja 0 sampai ada tarif resmi (SK Rektor). Biaya dan status aktif program yang sudah ada
+ *   tidak ditimpa saat seeder dijalankan ulang. Semua nominal dalam Rupiah.
  */
 class ProgramSeeder extends Seeder
 {
     /**
-     * @var list<array{code: string, name: string, faculty: string, description: string}>
+     * @var list<array{code: string, name: string, faculty: string, description: string, replaces?: string, is_active?: bool}>
      */
     private const PROGRAMS = [
-        ['code' => 'ND-BIPA', 'name' => 'Indonesian Language for Foreign Speakers (BIPA)', 'faculty' => 'FIB', 'description' => 'Kelas bahasa Indonesia untuk penutur asing.'],
-        ['code' => 'ND-BALI-STUDIES', 'name' => 'Balinese Arts and Culture', 'faculty' => 'FIB', 'description' => 'Seni dan budaya Bali untuk mahasiswa asing.'],
-        ['code' => 'ND-TOURISM', 'name' => 'Sustainable Tourism', 'faculty' => 'FPAR', 'description' => 'Pariwisata berkelanjutan berbasis studi kasus di Bali.'],
-        ['code' => 'ND-MED-ELECTIVE', 'name' => 'Medical Clinical Elective', 'faculty' => 'FK', 'description' => 'Rotasi klinis untuk mahasiswa kedokteran asing.'],
-        ['code' => 'ND-TROPICAL-AGRI', 'name' => 'Tropical Agriculture Field Course', 'faculty' => 'FP', 'description' => 'Praktik lapangan pertanian tropis.'],
-        ['code' => 'ND-MARINE', 'name' => 'Marine and Coastal Management', 'faculty' => 'FKP', 'description' => 'Pengelolaan wilayah laut dan pesisir.'],
-        ['code' => 'ND-ENG-EXCHANGE', 'name' => 'Engineering Student Exchange', 'faculty' => 'FT', 'description' => 'Pertukaran mahasiswa teknik satu semester.'],
-        ['code' => 'ND-BUSINESS', 'name' => 'Business and Management Short Course', 'faculty' => 'FEB', 'description' => 'Kursus singkat bisnis dan manajemen.'],
-        ['code' => 'ND-SOCIAL', 'name' => 'Social and Political Studies Exchange', 'faculty' => 'FISIP', 'description' => 'Pertukaran mahasiswa ilmu sosial dan politik.'],
+        ['code' => 'ND-BIPA', 'name' => 'Bahasa Indonesia bagi Penutur Asing (BIPA)', 'faculty' => 'FIB', 'description' => 'Kelas bahasa Indonesia untuk penutur asing.'],
+        ['code' => 'ND-BIPAS', 'name' => 'Bali International Program on Asian Studies (BIPAS)', 'faculty' => 'FIB', 'description' => 'Studi Asia untuk mahasiswa asing.', 'replaces' => 'ND-BALI-STUDIES'],
+        ['code' => 'ND-UISP-ANTHRO', 'name' => 'Udayana International Study Program - Social Anthropology', 'faculty' => 'FIB', 'description' => 'Antropologi sosial untuk mahasiswa asing.', 'replaces' => 'ND-SOCIAL'],
+        ['code' => 'ND-IBSN', 'name' => 'International Business Study Network (IBSN)', 'faculty' => 'FEB', 'description' => 'Studi bisnis internasional untuk mahasiswa asing.', 'replaces' => 'ND-BUSINESS'],
+        ['code' => 'ND-UISP-PTP', 'name' => 'Udayana International Study Program - Personal Trainer & Physiotherapy', 'faculty' => 'FK', 'description' => 'Pelatihan kebugaran dan fisioterapi untuk mahasiswa asing.', 'is_active' => false],
+        ['code' => 'ND-SPORT-PHYSIO', 'name' => 'Sport and Physiotherapy', 'faculty' => 'FK', 'description' => 'Olahraga dan fisioterapi untuk mahasiswa asing.', 'replaces' => 'ND-MARINE'],
+        ['code' => 'ND-ELECTIVE', 'name' => 'Elective Study', 'faculty' => 'FK', 'description' => 'Studi elektif bidang kedokteran untuk mahasiswa asing.', 'replaces' => 'ND-MED-ELECTIVE'],
+        ['code' => 'ND-TROPICAL-ENG', 'name' => 'Tropical Engineering', 'faculty' => 'FT', 'description' => 'Bidang teknik di wilayah tropis.', 'replaces' => 'ND-ENG-EXCHANGE'],
+        ['code' => 'ND-INTERNSHIP-FT', 'name' => 'Internship (Faculty of Engineering)', 'faculty' => 'FT', 'description' => 'Magang bidang teknik.', 'is_active' => false],
+        ['code' => 'ND-GOBALI', 'name' => 'GoBali Study Program', 'faculty' => 'FPAR', 'description' => 'Studi pariwisata di Bali untuk mahasiswa asing.', 'replaces' => 'ND-TOURISM'],
+        ['code' => 'ND-UPSKILL', 'name' => 'Upskill Program: Biodiversity Conservation and Ecotourism', 'faculty' => 'FMIPA', 'description' => 'Konservasi keanekaragaman hayati dan ekowisata.', 'replaces' => 'ND-TROPICAL-AGRI'],
+        ['code' => 'ND-INTERCULTURAL', 'name' => 'Intercultural Communications in Multifaceted Globalization', 'faculty' => 'FISIP', 'description' => 'Komunikasi antarbudaya di era globalisasi.', 'is_active' => false],
+        ['code' => 'ND-INTERNSHIP-FP', 'name' => 'Internship (Faculty of Agriculture)', 'faculty' => 'FP', 'description' => 'Magang bidang pertanian.', 'is_active' => false],
+        ['code' => 'ND-TROPICAL-COASTAL', 'name' => 'Tropical Coastal Ecology and Community Based Management', 'faculty' => 'PASCA', 'description' => 'Ekologi pesisir tropis dan pengelolaan berbasis masyarakat.', 'is_active' => false],
     ];
 
     public function run(): void
     {
         $faculties = Faculty::query()->pluck('id', 'code');
 
-        foreach (self::PROGRAMS as $program) {
-            $facultyId = $faculties[$program['faculty']] ?? null;
+        foreach (self::PROGRAMS as $data) {
+            $facultyId = $faculties[$data['faculty']] ?? null;
 
             if ($facultyId === null) {
-                $this->command?->warn("Fakultas {$program['faculty']} belum ada, program {$program['code']} dilewati.");
+                $this->command?->warn("Fakultas {$data['faculty']} belum ada, program {$data['code']} dilewati.");
 
                 continue;
             }
 
-            Program::updateOrCreate(
-                ['code' => $program['code']],
-                [
-                    'faculty_id' => $facultyId,
-                    'name' => $program['name'],
-                    'slug' => Str::slug($program['name']),
-                    'description' => $program['description'],
+            $program = Program::query()->where('code', $data['code'])->first()
+                ?? Program::query()->where('code', $data['replaces'] ?? null)->first()
+                ?? new Program([
                     'admission_fee' => 0, // menunggu tarif resmi dari KUI
                     'tuition_fee' => 0,
-                    'is_active' => true,
-                ],
-            );
+                    'is_active' => $data['is_active'] ?? true,
+                ]);
+
+            $program->fill([
+                'code' => $data['code'],
+                'faculty_id' => $facultyId,
+                'name' => $data['name'],
+                'slug' => Str::slug($data['name']),
+                'description' => $data['description'],
+            ])->save();
         }
 
-        $this->command?->info('Program non-degree: '.count(self::PROGRAMS).' baris (data contoh).');
+        $this->command?->info('Program non-degree: '.count(self::PROGRAMS).' baris.');
     }
 }

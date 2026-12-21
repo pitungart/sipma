@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\MasterData;
 
-use App\Enums\PaymentType;
 use App\Models\Country;
 use App\Models\Faculty;
 use App\Models\PaymentAccount;
@@ -58,9 +57,26 @@ class MasterDataTest extends TestCase
         $this->seed(FacultySeeder::class);
         $this->seed(ProgramSeeder::class);
 
-        $this->assertSame(13, Faculty::count());
-        $this->assertSame(9, Program::count());
+        $this->assertSame(14, Faculty::count());
+        $this->assertSame(14, Program::count());
+        $this->assertSame(9, Program::where('is_active', true)->count()); // sesuai lingkup SIPMA
         $this->assertNotNull(Program::where('code', 'ND-BIPA')->first()->faculty_id);
+    }
+
+    public function test_program_seeder_renames_sample_programs_and_keeps_fees(): void
+    {
+        $this->seed(FacultySeeder::class);
+        $sample = $this->program('ND-MARINE');
+        $sample->update(['admission_fee' => 500_000, 'is_active' => false]);
+
+        $this->seed(ProgramSeeder::class);
+
+        $sample->refresh();
+        $this->assertSame('ND-SPORT-PHYSIO', $sample->code);
+        $this->assertSame('FK', $sample->faculty->code);
+        $this->assertSame('500000.00', $sample->admission_fee);
+        $this->assertFalse($sample->is_active);
+        $this->assertSame(14, Program::count());
     }
 
     public function test_every_active_program_is_open_for_registration(): void
@@ -80,10 +96,9 @@ class MasterDataTest extends TestCase
             'bank_name' => 'BNI', 'account_name' => 'Universitas Udayana',
             'va_number' => '8001000000001',
         ]);
-        $admissionOnly = PaymentAccount::create([
+        $programOnly = PaymentAccount::create([
             'bank_name' => 'BNI', 'account_name' => 'Universitas Udayana',
-            'va_number' => '8001000000002', 'fee_type' => PaymentType::AdmissionFee,
-            'program_id' => $program->id,
+            'va_number' => '8001000000002', 'program_id' => $program->id,
         ]);
         PaymentAccount::create([
             'bank_name' => 'BNI', 'account_name' => 'Universitas Udayana',
@@ -94,13 +109,15 @@ class MasterDataTest extends TestCase
             'va_number' => '8001000000004', 'is_active' => false,
         ]);
 
-        $matched = PaymentAccount::for(PaymentType::AdmissionFee, $program->id)->pluck('id')->all();
+        $matched = PaymentAccount::for($program->id)->pluck('id')->all();
 
         sort($matched);
-        $expected = [$general->id, $admissionOnly->id];
+        $expected = [$general->id, $programOnly->id];
         sort($expected);
 
         $this->assertSame($expected, $matched);
+        $this->assertTrue(PaymentAccount::bestFor($program->id)->is($programOnly), 'the program account wins over the general one');
+        $this->assertTrue(PaymentAccount::bestFor(null)->is($general));
     }
 
     private function program(string $code = 'ND-BIPA'): Program
