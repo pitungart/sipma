@@ -56,6 +56,8 @@ class StatCards extends DashboardWidget
         return [
             'label' => __('admin.dashboard.applicants'),
             'url' => StudentResource::getUrl('index', ['activeTab' => 'all']),
+            // Total semua pendaftar, termasuk yang sudah Aktif/Selesai (pindah ke menu Mahasiswa Asing),
+            // jadi bisa lebih besar dari tab "Semua" di daftar Pendaftar. Basisnya sama dengan donat Sumber pendaftar.
             'value' => $this->students()->count(),
             'icon' => 'lucide-users',
             'tone' => 'primary',

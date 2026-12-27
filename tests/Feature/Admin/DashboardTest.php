@@ -102,7 +102,7 @@ class DashboardTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(StatCards::class)
-            ->assertSeeInOrder(['Applicants', '1', 'Waiting for review', '1']);
+            ->assertSeeInOrder(['Total applicants', '1', 'Waiting for review', '1']);
 
         Livewire::actingAs($this->superAdmin())
             ->test(ApplicantSources::class)

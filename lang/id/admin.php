@@ -23,7 +23,7 @@ return [
         'title' => 'Dasbor',
         'greeting' => 'Selamat datang, :name',
         'export' => 'Ekspor laporan',
-        'applicants' => 'Pendaftar',
+        'applicants' => 'Total pendaftar',
         'this_month' => 'bulan ini',
         'vs_last_month' => 'dari bulan lalu',
         'waiting' => 'Menunggu verifikasi',

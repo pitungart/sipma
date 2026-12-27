@@ -23,7 +23,7 @@ return [
         'title' => 'Dashboard',
         'greeting' => 'Welcome, :name',
         'export' => 'Export report',
-        'applicants' => 'Applicants',
+        'applicants' => 'Total applicants',
         'this_month' => 'this month',
         'vs_last_month' => 'vs last month',
         'waiting' => 'Waiting for review',
